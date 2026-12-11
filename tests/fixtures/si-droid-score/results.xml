@@ -1,0 +1,87 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<ResultList xmlns='http://www.orienteering.org/datastandard/3.0' iofVersion="3.0" createTime="2026-12-07T15:00:08" creator="SI-Droid Event 1.17.1">
+  <Event>
+    <Name>SI-Droid Score-O Review</Name>
+    <StartTime>
+      <Date>2026-12-07</Date>
+      <Time>12:00:00-05:00</Time>
+    </StartTime>
+  </Event>
+  <ClassResult>
+    <Class>
+      <Name>ReviewScore</Name>
+    </Class>
+    <Course>
+      <Name>ReviewScore</Name>
+      <NumberOfControls>3</NumberOfControls>
+    </Course>
+    <PersonResult>
+      <Person>
+        <Name>
+          <Family></Family>
+          <Given>ReviewA</Given>
+        </Name>
+      </Person>
+      <Organisation>
+        <Name></Name>
+      </Organisation>
+      <Result>
+        <StartTime>2026-12-07T12:00:00-05:00</StartTime>
+        <FinishTime>2026-12-07T12:09:00-05:00</FinishTime>
+        <Time>540</Time>
+        <TimeBehind>0</TimeBehind>
+        <Position>1</Position>
+        <Status>OK</Status>
+        <Score type="Score">60</Score>
+        <Score type="Penalty">0</Score>
+        <SplitTime>
+          <ControlCode>31</ControlCode>
+          <Time>60</Time>
+        </SplitTime>
+        <SplitTime>
+          <ControlCode>42</ControlCode>
+          <Time>240</Time>
+        </SplitTime>
+        <SplitTime>
+          <ControlCode>53</ControlCode>
+          <Time>420</Time>
+        </SplitTime>
+        <ControlCard>0</ControlCard>
+      </Result>
+    </PersonResult>
+    <PersonResult>
+      <Person>
+        <Name>
+          <Family></Family>
+          <Given>ReviewB</Given>
+        </Name>
+      </Person>
+      <Organisation>
+        <Name></Name>
+      </Organisation>
+      <Result>
+        <StartTime>2026-12-07T12:00:00-05:00</StartTime>
+        <FinishTime>2026-12-07T12:11:01-05:00</FinishTime>
+        <Time>661</Time>
+        <TimeBehind>121</TimeBehind>
+        <Position>2</Position>
+        <Status>OK</Status>
+        <Score type="Score">60</Score>
+        <Score type="Penalty">10</Score>
+        <SplitTime>
+          <ControlCode>53</ControlCode>
+          <Time>120</Time>
+        </SplitTime>
+        <SplitTime>
+          <ControlCode>31</ControlCode>
+          <Time>300</Time>
+        </SplitTime>
+        <SplitTime>
+          <ControlCode>42</ControlCode>
+          <Time>480</Time>
+        </SplitTime>
+        <ControlCard>0</ControlCard>
+      </Result>
+    </PersonResult>
+  </ClassResult>
+</ResultList>

@@ -12,6 +12,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+require_once __DIR__ . '/class-iofxmlresults-course-diagram.php';
+
 class IOFXMLResults_Renderer {
 
 	/**
@@ -38,46 +40,62 @@ class IOFXMLResults_Renderer {
 		$event_date = isset( $data['event_date'] ) ? $data['event_date'] : '';
 		$classes    = isset( $data['classes'] ) && is_array( $data['classes'] ) ? $data['classes'] : array();
 
-		if ( empty( $classes ) ) {
+		if ( empty( $classes ) && empty( $args['publication'] ) ) {
 			return '<p>' . esc_html__( 'No class results found in XML file.', 'iofxmlresults' ) . '</p>';
 		}
 
-		$fixed_classes = array();
-		$score_classes = array();
+		if ( 'modern' === ( $args['layout'] ?? 'classic' ) ) {
+			require_once __DIR__ . '/class-iofxmlresults-modern-renderer.php';
+			return IOFXMLResults_Modern_Renderer::results( $data, $args );
+		}
 
+		$classes = self::with_diagrams( $classes, $args['diagrams'] ?? array() );
+		$fixed = array();
+		$score = array();
 		foreach ( $classes as $class ) {
 			if ( ! empty( $class['is_score'] ) ) {
-				$score_classes[] = $class;
+				$score[] = $class;
 			} else {
-				$fixed_classes[] = $class;
+				$fixed[] = $class;
 			}
 		}
 
 		ob_start();
 		echo '<div class="iofxmlresults-container">';
 
-		if ( ! empty( $score_classes ) && ( $args['show_results'] || $args['show_splits'] ) ) {
-			self::render_score_section(
-				$event_name,
-				$event_date,
-				$score_classes,
-				! empty( $args['show_splits'] ),
-				! empty( $args['show_additional'] )
-			);
+		if ( $fixed && $args['show_results'] ) {
+			self::render_results_section( $event_name, $event_date, $fixed );
 		}
-
-		if ( ! empty( $fixed_classes ) ) {
-			if ( $args['show_results'] ) {
-				self::render_results_section( $event_name, $event_date, $fixed_classes );
-			}
-
-			if ( $args['show_splits'] ) {
-				self::render_splits_section( $event_name, $event_date, $fixed_classes, ! empty( $args['show_additional'] ) );
-			}
+		if ( $score && ( $args['show_results'] || $args['show_splits'] ) ) {
+			self::render_score_section( $event_name, $event_date, $score, $args['show_splits'], $args['show_additional'], $args['show_results'] );
+		}
+		if ( $fixed && $args['show_splits'] ) {
+			self::render_splits_section( $event_name, $event_date, $fixed, true, ! $args['show_results'], $args['show_additional'] );
 		}
 
 		echo '</div>';
 		return ob_get_clean();
+	}
+
+	/** Assign one figure per course in display order, including when a publication reorders its classes. */
+	protected static function with_diagrams( $classes, $diagrams, $xml_classes = array(), $publication = null ) {
+		if ( ! $diagrams ) {
+			return $classes;
+		}
+		$seen = array();
+		foreach ( $classes as $i => $class ) {
+			$source = $publication ? IOFXMLResults_Publication::class_index( $publication->categories[ $i ], $xml_classes ) : $i;
+			$diagram = $diagrams[ $source ] ?? null;
+			if ( ! $diagram ) {
+				continue;
+			}
+			if ( ! isset( $seen[ $diagram['key'] ] ) ) {
+				$classes[ $i ]['diagram'] = $diagram;
+				$seen[ $diagram['key'] ] = count( $seen ) + 1;
+			}
+			$classes[ $i ]['diagram_group'] = $seen[ $diagram['key'] ];
+		}
+		return $classes;
 	}
 
 	/**
@@ -88,14 +106,15 @@ class IOFXMLResults_Renderer {
 	 * @param array  $classes         Parsed Score-O classes.
 	 * @param bool   $show_splits     Whether to show Punches & "Tap for splits" pane.
 	 * @param bool   $show_additional Whether to show additional punches inside the splits pane.
+	 * @param bool   $show_results    Whether to show standings columns.
 	 */
-	private static function render_score_section( $event_name, $event_date, array $classes, $show_splits = true, $show_additional = true ) {
+	private static function render_score_section( $event_name, $event_date, array $classes, $show_splits, $show_additional, $show_results ) {
 		static $instance_counter = 0;
 		++$instance_counter;
 		?>
 		<header>
 			<h1><?php echo esc_html( $event_name ); ?>,<br />
-			<?php esc_html_e( 'Results', 'iofxmlresults' ); ?></h1>
+			<?php echo $show_results ? esc_html__( 'Results', 'iofxmlresults' ) : esc_html__( 'Split times', 'iofxmlresults' ); ?></h1>
 			<?php if ( '' !== $event_date ) : ?>
 				<h2><?php echo esc_html( $event_date ); ?></h2>
 			<?php endif; ?>
@@ -109,8 +128,10 @@ class IOFXMLResults_Renderer {
 			$has_club     = false;
 			$has_score    = false;
 			$has_penalty  = false;
+			$has_points   = false;
 
 			foreach ( $runners as $runner ) {
+				$has_points = $has_points || isset( $runner['points'] );
 				if ( '' !== $runner['club'] ) {
 					$has_club = true;
 				}
@@ -122,18 +143,9 @@ class IOFXMLResults_Renderer {
 				}
 			}
 
-			$col_count = 3; // Pl, Name, Time.
-			if ( $has_club ) {
-				++$col_count;
-			}
-			if ( $has_score ) {
-				$col_count += 2; // Points, Score.
-			}
-			if ( $has_penalty ) {
-				++$col_count;
-			}
+			$col_count = $show_results ? 3 + (int) $has_club + (int) $has_points + (int) $has_score + (int) $has_penalty : 1;
 			if ( $show_splits ) {
-				$col_count += 2; // Splits button column + Punches column.
+				$col_count += 2;
 			}
 			?>
 			<section class="iofxmlresults-score-class">
@@ -162,25 +174,26 @@ class IOFXMLResults_Renderer {
 						?>
 					</span>
 				</p>
+				<?php IOFXMLResults_Course_Diagram::display( $class['diagram'] ?? null ); ?>
 				<div class="iofxmlresults-score-wrap">
 					<table class="iofxmlresults-score-table">
 						<thead>
 							<tr>
-								<th class="pos"><?php esc_html_e( 'Pl', 'iofxmlresults' ); ?></th>
+								<?php if ( $show_results ) : ?><th class="pos"><?php esc_html_e( 'Pl', 'iofxmlresults' ); ?></th><?php endif; ?>
 								<th class="name"><?php esc_html_e( 'Name', 'iofxmlresults' ); ?></th>
-								<?php if ( $has_score ) : ?>
+								<?php if ( $show_results && $has_points ) : ?>
 									<th class="points"><?php esc_html_e( 'Points', 'iofxmlresults' ); ?></th>
 								<?php endif; ?>
-								<?php if ( $has_club ) : ?>
+								<?php if ( $show_results && $has_club ) : ?>
 									<th class="club"><?php esc_html_e( 'Club', 'iofxmlresults' ); ?></th>
 								<?php endif; ?>
-								<?php if ( $has_score ) : ?>
+								<?php if ( $show_results && $has_score ) : ?>
 									<th class="score"><?php esc_html_e( 'Score', 'iofxmlresults' ); ?></th>
 								<?php endif; ?>
-								<?php if ( $has_penalty ) : ?>
+								<?php if ( $show_results && $has_penalty ) : ?>
 									<th class="penalty"><?php esc_html_e( 'Penalty', 'iofxmlresults' ); ?></th>
 								<?php endif; ?>
-								<th class="time"><?php esc_html_e( 'Time', 'iofxmlresults' ); ?></th>
+								<?php if ( $show_results ) : ?><th class="time"><?php esc_html_e( 'Time', 'iofxmlresults' ); ?></th><?php endif; ?>
 								<?php if ( $show_splits ) : ?>
 									<th class="splits-action"><?php esc_html_e( 'Splits', 'iofxmlresults' ); ?></th>
 									<th class="punches"><?php esc_html_e( 'Punches', 'iofxmlresults' ); ?></th>
@@ -198,9 +211,6 @@ class IOFXMLResults_Renderer {
 							$pane_id      = 'iofxmlresults-splits-pane-' . $instance_counter . '-' . $c_idx . '-' . $r_idx;
 							$row_parity   = ( 0 === ( $r_idx % 2 ) ) ? 'iofxmlresults-row-odd' : 'iofxmlresults-row-even';
 							$points_val   = isset( $runner['points'] ) ? $runner['points'] : null;
-							if ( null === $points_val && isset( $runner['score'] ) && null !== $runner['score'] ) {
-								$points_val = $runner['score'] - ( isset( $runner['penalty'] ) && null !== $runner['penalty'] ? $runner['penalty'] : 0 );
-							}
 							$hover_label = sprintf(
 								/* translators: %s: participant name */
 								__( 'Show leg splits and leg places for %s', 'iofxmlresults' ),
@@ -208,21 +218,21 @@ class IOFXMLResults_Renderer {
 							);
 							?>
 							<tr class="iofxmlresults-score-row <?php echo esc_attr( $row_parity ); ?>">
-								<td class="pos"><?php echo $pos_display; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></td>
+								<?php if ( $show_results ) : ?><td class="pos"><?php echo $pos_display; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></td><?php endif; ?>
 								<td class="name"><?php echo esc_html( $runner['name'] ); ?></td>
-								<?php if ( $has_score ) : ?>
+								<?php if ( $show_results && $has_points ) : ?>
 									<td class="points"><?php echo null !== $points_val ? esc_html( (string) $points_val ) : '&#8211;'; ?></td>
 								<?php endif; ?>
-								<?php if ( $has_club ) : ?>
+								<?php if ( $show_results && $has_club ) : ?>
 									<td class="club"><?php echo '' !== $runner['club'] ? esc_html( $runner['club'] ) : '&nbsp;'; ?></td>
 								<?php endif; ?>
-								<?php if ( $has_score ) : ?>
+								<?php if ( $show_results && $has_score ) : ?>
 									<td class="score"><?php echo ( isset( $runner['score'] ) && null !== $runner['score'] ) ? esc_html( (string) $runner['score'] ) : '&#8211;'; ?></td>
 								<?php endif; ?>
-								<?php if ( $has_penalty ) : ?>
+								<?php if ( $show_results && $has_penalty ) : ?>
 									<td class="penalty"><?php echo ( isset( $runner['penalty'] ) && null !== $runner['penalty'] && 0 != $runner['penalty'] ) ? esc_html( (string) $runner['penalty'] ) : ''; ?></td>
 								<?php endif; ?>
-								<td class="time"><?php echo esc_html( $time_display ); ?></td>
+								<?php if ( $show_results ) : ?><td class="time"><?php echo esc_html( $time_display ); ?></td><?php endif; ?>
 								<?php if ( $show_splits ) : ?>
 									<td class="splits-action">
 										<?php if ( ! empty( $score_legs ) ) : ?>
@@ -334,7 +344,7 @@ class IOFXMLResults_Renderer {
 												</div>
 												<?php if ( null !== $course_map && count( $route_points ) >= 2 ) : ?>
 													<div class="iofxmlresults-score-route-svg">
-														<?php echo self::render_score_route_svg( $route_points, $runner['name'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+														<?php echo self::render_score_route_svg( $route_points, $runner['name'], $course_map['true_north'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 													</div>
 												<?php endif; ?>
 											</div>
@@ -352,21 +362,24 @@ class IOFXMLResults_Renderer {
 	}
 
 	/**
-	 * Render an SVG course map for a Score-O participant's run.
+	 * Render an SVG course map for a Score-O or radio-O run.
 	 *
 	 * @param array  $route_points Ordered list of visited points with x/y coordinates.
 	 * @param string $runner_name  Participant name for accessibility label.
+	 * @param bool   $true_north   Whether the coordinates establish true north.
+	 * @param bool   $radio        Whether to preserve gaps and style separate Sprint phases.
 	 * @return string SVG markup.
 	 */
-	private static function render_score_route_svg( array $route_points, $runner_name ) {
+	protected static function render_score_route_svg( array $route_points, $runner_name, $true_north, $radio = false ) {
 		$width      = 540;
 		$height     = 480;
 		$pad_left   = 26;
 		$pad_right  = 44;
 		$pad_top    = 28;
 		$pad_bottom = 26;
-		$xs         = array_column( $route_points, 'x' );
-		$ys         = array_column( $route_points, 'y' );
+		$known      = $radio ? array_filter( $route_points ) : $route_points;
+		$xs         = array_column( $known, 'x' );
+		$ys         = array_column( $known, 'y' );
 		$min_x      = (float) min( $xs );
 		$max_x      = (float) max( $xs );
 		$min_y      = (float) min( $ys );
@@ -388,15 +401,57 @@ class IOFXMLResults_Renderer {
 
 		$poly_points   = array();
 		$projected_pts = array();
+		$segments = array();
+		$last = null;
+		$last_phase = null;
+		$segment_index = null;
 		foreach ( $route_points as $pt ) {
+			if ( null === $pt ) {
+				$last = null;
+				$segment_index = null;
+				continue;
+			}
 			list( $sx, $sy ) = $project( $pt['x'], $pt['y'] );
-			$poly_points[]   = $sx . ',' . $sy;
+			$point = $sx . ',' . $sy;
+			$phase = $pt['phase'] ?? '';
+			if ( $radio && null !== $last ) {
+				if ( null === $segment_index || $phase !== $last_phase ) {
+					// Meet at the preceding marker unless an unmapped visit interrupted the line.
+					$segment_index = count( $segments );
+					$segments[] = array( 'phase' => $phase, 'points' => array( $last ) );
+				}
+				$segments[ $segment_index ]['points'][] = $point;
+			}
+			$last = $point;
+			$last_phase = $phase;
+			$poly_points[] = $point;
 			$projected_pts[] = array(
 				'type' => $pt['type'],
 				'code' => $pt['code'],
 				'sx'   => $sx,
 				'sy'   => $sy,
 			);
+		}
+
+		if ( $radio ) {
+			$site = array();
+			$checkpoint_labels = array( __( 'Spectator', 'iofxmlresults' ), __( 'Finish Beacon', 'iofxmlresults' ) );
+			foreach ( $projected_pts as $index => $point ) {
+				if ( 'control' !== $point['type'] || ! in_array( $point['code'], $checkpoint_labels, true ) ) {
+					continue;
+				}
+				$key = $point['sx'] . ',' . $point['sy'];
+				if ( isset( $site[ $key ] ) ) {
+					$first = $site[ $key ];
+					if ( $projected_pts[ $first ]['code'] !== $point['code'] &&
+						in_array( $projected_pts[ $first ]['code'], $checkpoint_labels, true ) ) {
+						$projected_pts[ $first ]['code'] = __( 'Spectator / Finish Beacon', 'iofxmlresults' );
+					}
+					unset( $projected_pts[ $index ] );
+				} else {
+					$site[ $key ] = $index;
+				}
+			}
 		}
 
 		$aria_label = sprintf(
@@ -409,7 +464,9 @@ class IOFXMLResults_Renderer {
 		?>
 		<svg xmlns="http://www.w3.org/2000/svg" width="<?php echo (int) $width; ?>" height="<?php echo (int) $height; ?>" viewBox="0 0 <?php echo (int) $width; ?> <?php echo (int) $height; ?>" class="iofxmlresults-route-svg" role="img" aria-label="<?php echo esc_attr( $aria_label ); ?>">
 			<rect width="<?php echo (int) $width; ?>" height="<?php echo (int) $height; ?>" fill="#ffffff" stroke="#d0dbe5" stroke-width="1" rx="4" />
-			<polyline points="<?php echo esc_attr( implode( ' ', $poly_points ) ); ?>" fill="none" stroke="#c2185b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" opacity="0.88" />
+			<?php if ( $radio ) : foreach ( $segments as $segment ) : ?>
+				<polyline class="iofxmlresults-radio-route <?php echo esc_attr( $segment['phase'] ); ?>" points="<?php echo esc_attr( implode( ' ', $segment['points'] ) ); ?>" fill="none" stroke="#c2185b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><title><?php echo esc_html( IOFXMLResults_Radio::phase_label( $segment['phase'] ) ); ?></title></polyline>
+			<?php endforeach; else : ?><polyline points="<?php echo esc_attr( implode( ' ', $poly_points ) ); ?>" fill="none" stroke="#c2185b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" opacity="0.88" /><?php endif; ?>
 			<?php foreach ( $projected_pts as $pt ) : ?>
 				<?php if ( 'start' === $pt['type'] ) : ?>
 					<?php
@@ -434,11 +491,11 @@ class IOFXMLResults_Renderer {
 					<text x="<?php echo esc_attr( (string) ( $pt['sx'] + 7 ) ); ?>" y="<?php echo esc_attr( (string) ( $pt['sy'] - 5 ) ); ?>" font-size="9" font-weight="600" font-family="sans-serif" fill="#880e4f"><?php echo esc_html( $pt['code'] ); ?></text>
 				<?php endif; ?>
 			<?php endforeach; ?>
-			<g class="iofxmlresults-north-arrow" transform="translate(<?php echo (int) ( $width - 13 ); ?>, 10)">
+			<?php if ( $true_north ) : ?><g class="iofxmlresults-north-arrow" transform="translate(<?php echo (int) ( $width - 13 ); ?>, 10)">
 				<title><?php esc_html_e( 'True North', 'iofxmlresults' ); ?></title>
 				<path d="M 0,0 L 5.5,14 L 0,10 L -5.5,14 Z" fill="#111111" stroke="#111111" stroke-width="1.2" stroke-linejoin="round" />
 				<text x="0" y="24" text-anchor="middle" font-size="9" font-weight="700" font-family="sans-serif" fill="#111111">N</text>
-			</g>
+			</g><?php endif; ?>
 		</svg>
 		<?php
 		return preg_replace( '/>\s+</', '><', trim( ob_get_clean() ) );
@@ -469,7 +526,7 @@ class IOFXMLResults_Renderer {
 				<p class="cat-title">
 					<span class="category"><?php echo esc_html( $class['name'] ); ?></span><br />
 					<span class="controls"><?php echo esc_html( $km ); ?> km (<?php echo esc_html( $num_ctrl ); ?> Controls)</span>
-				</p>
+				</p><?php IOFXMLResults_Course_Diagram::display( $class['diagram'] ?? null ); ?>
 				<table class="iofxmlresults-summary-table">
 					<thead>
 						<tr>
@@ -486,7 +543,8 @@ class IOFXMLResults_Renderer {
 						<?php
 						$pos_display  = ( 'OK' === $runner['status'] && null !== $runner['position'] ) ? (string) $runner['position'] : '&#8211;';
 						$time_display = self::format_runner_result_time( $runner );
-						$loss_display = ( 'OK' === $runner['status'] && null !== $runner['behind_sec'] && $runner['behind_sec'] > 0 )
+						// This table displays whole seconds even when the export has finer resolution.
+						$loss_display = ( 'OK' === $runner['status'] && (int) $runner['behind_sec'] > 0 )
 							? '+' . self::format_seconds( $runner['behind_sec'] )
 							: '';
 						$club_display = '' !== $runner['club'] ? esc_html( $runner['club'] ) : '&nbsp;';
@@ -515,14 +573,16 @@ class IOFXMLResults_Renderer {
 	 * @param array  $classes         Parsed classes.
 	 * @param bool   $show_additional Whether to render additional punches.
 	 */
-	private static function render_splits_section( $event_name, $event_date, array $classes, $show_additional = true ) {
+	protected static function render_splits_section( $event_name, $event_date, array $classes, $show_heading = true, $show_diagrams = false, $show_additional = true ) {
 		?>
 		<div class="iofxmlresults-splits-section">
+		<?php if ( $show_heading ) : ?>
 		<h1><?php echo esc_html( $event_name ); ?>, <?php esc_html_e( 'Split times', 'iofxmlresults' ); ?></h1>
 		<?php if ( '' !== $event_date ) : ?>
 			<h2><?php echo esc_html( $event_date ); ?></h2>
 		<?php endif; ?>
 		<?php
+		endif;
 		foreach ( $classes as $class ) :
 			$controls      = $class['controls'];
 			$runners       = $class['runners'];
@@ -545,7 +605,7 @@ class IOFXMLResults_Renderer {
 
 			$chunks = array_chunk( $control_items, self::CONTROLS_PER_ROW );
 			?>
-			<div class="iofxmlresults-course-splits">
+			<div class="iofxmlresults-course-splits"><?php if ( $show_diagrams ) { IOFXMLResults_Course_Diagram::display( $class['diagram'] ?? null ); } ?>
 			<div class="iofxmlresults-splits-controls">
 				<button type="button" class="iofxmlresults-toggle-cum" aria-pressed="false" data-hide-label="<?php echo esc_attr__( 'Hide cumulative times', 'iofxmlresults' ); ?>" data-show-label="<?php echo esc_attr__( 'Show cumulative times', 'iofxmlresults' ); ?>"><?php esc_html_e( 'Hide cumulative times', 'iofxmlresults' ); ?></button>
 			</div>
@@ -749,7 +809,7 @@ class IOFXMLResults_Renderer {
 	 * @param array $runner Runner data.
 	 * @return string
 	 */
-	private static function format_runner_result_time( array $runner ) {
+	protected static function format_runner_result_time( array $runner ) {
 		if ( 'OK' === $runner['status'] && null !== $runner['time_sec'] ) {
 			return self::format_seconds( $runner['time_sec'] );
 		}
@@ -771,7 +831,7 @@ class IOFXMLResults_Renderer {
 	 * @param int $seconds Total seconds.
 	 * @return string
 	 */
-	private static function format_seconds( $seconds ) {
+	protected static function format_seconds( $seconds ) {
 		$seconds = max( 0, (int) $seconds );
 		$mins    = (int) floor( $seconds / 60 );
 		$secs    = $seconds % 60;
@@ -784,7 +844,7 @@ class IOFXMLResults_Renderer {
 	 * @param int $meters Distance in meters.
 	 * @return string
 	 */
-	private static function format_km( $meters ) {
+	protected static function format_km( $meters ) {
 		return number_format( round( ( (int) $meters ) / 1000, 1 ), 1, '.', '' );
 	}
 }

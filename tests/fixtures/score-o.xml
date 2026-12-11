@@ -1,0 +1,166 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ResultList xmlns="http://www.orienteering.org/datastandard/3.0" iofVersion="3.0" creator="Synthetic Score-O fixture" status="Complete">
+  <Event>
+    <Name>Score-O review event</Name>
+  </Event>
+  <ClassResult>
+    <Class>
+      <Name>Open Score</Name>
+    </Class>
+    <PersonResult>
+      <Person>
+        <Name>
+          <Family>Ash</Family>
+          <Given>Runner</Given>
+        </Name>
+      </Person>
+      <Result>
+        <Time>580</Time>
+        <Position>1</Position>
+        <Status>OK</Status>
+        <Score type="Gross">100</Score>
+        <Score type="Penalty">0</Score>
+        <Score type="Net">100</Score>
+        <SplitTime>
+          <ControlCode>31</ControlCode>
+          <Time>60</Time>
+        </SplitTime>
+        <SplitTime>
+          <ControlCode>42</ControlCode>
+          <Time>120</Time>
+        </SplitTime>
+        <SplitTime>
+          <ControlCode>53</ControlCode>
+          <Time>170</Time>
+        </SplitTime>
+        <SplitTime>
+          <ControlCode>64</ControlCode>
+          <Time>260</Time>
+        </SplitTime>
+      </Result>
+    </PersonResult>
+    <PersonResult>
+      <Person>
+        <Name>
+          <Family>Birch</Family>
+          <Given>Runner</Given>
+        </Name>
+      </Person>
+      <Result>
+        <Time>510</Time>
+        <Position>2</Position>
+        <Status>OK</Status>
+        <Score type="Gross">60</Score>
+        <Score type="Penalty">0</Score>
+        <Score type="Net">60</Score>
+        <SplitTime>
+          <ControlCode>53</ControlCode>
+          <Time>50</Time>
+        </SplitTime>
+        <SplitTime>
+          <ControlCode>31</ControlCode>
+          <Time>120</Time>
+        </SplitTime>
+        <SplitTime>
+          <ControlCode>42</ControlCode>
+          <Time>180</Time>
+        </SplitTime>
+      </Result>
+    </PersonResult>
+    <PersonResult>
+      <Person>
+        <Name>
+          <Family>Cedar</Family>
+          <Given>Runner</Given>
+        </Name>
+      </Person>
+      <Result>
+        <Time>510</Time>
+        <Position>2</Position>
+        <Status>OK</Status>
+        <Score type="Gross">60</Score>
+        <Score type="Penalty">0</Score>
+        <Score type="Net">60</Score>
+        <SplitTime>
+          <ControlCode>42</ControlCode>
+          <Time>60</Time>
+        </SplitTime>
+        <SplitTime>
+          <ControlCode>31</ControlCode>
+          <Time>135</Time>
+        </SplitTime>
+        <SplitTime>
+          <ControlCode>53</ControlCode>
+          <Time>230</Time>
+        </SplitTime>
+      </Result>
+    </PersonResult>
+    <PersonResult>
+      <Person>
+        <Name>
+          <Family>Drift</Family>
+          <Given>Runner</Given>
+        </Name>
+      </Person>
+      <Result>
+        <Time>661</Time>
+        <Position>4</Position>
+        <Status>OK</Status>
+        <Score type="Gross">70</Score>
+        <Score type="Penalty">20</Score>
+        <Score type="Net">50</Score>
+        <SplitTime>
+          <ControlCode>75</ControlCode>
+          <Time>20</Time>
+        </SplitTime>
+        <SplitTime>
+          <ControlCode>86</ControlCode>
+          <Time>54</Time>
+        </SplitTime>
+        <SplitTime>
+          <ControlCode>53</ControlCode>
+          <Time>88</Time>
+        </SplitTime>
+        <SplitTime>
+          <ControlCode>31</ControlCode>
+          <Time>140</Time>
+        </SplitTime>
+        <SplitTime>
+          <ControlCode>42</ControlCode>
+          <Time>215</Time>
+        </SplitTime>
+      </Result>
+    </PersonResult>
+    <PersonResult>
+      <Person>
+        <Name>
+          <Family>Elm</Family>
+          <Given>Runner</Given>
+        </Name>
+      </Person>
+      <Result>
+        <Time>605</Time>
+        <Position>5</Position>
+        <Status>OK</Status>
+        <Score type="Gross">10</Score>
+        <Score type="Penalty">10</Score>
+        <Score type="Net">0</Score>
+        <SplitTime>
+          <ControlCode>31</ControlCode>
+          <Time>70</Time>
+        </SplitTime>
+      </Result>
+    </PersonResult>
+    <PersonResult>
+      <Person>
+        <Name>
+          <Family>Fern</Family>
+          <Given>Runner</Given>
+        </Name>
+      </Person>
+      <Result>
+        <Status>DidNotStart</Status>
+      </Result>
+    </PersonResult>
+  </ClassResult>
+</ResultList>

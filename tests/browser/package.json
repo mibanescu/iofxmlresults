@@ -1,0 +1,15 @@
+{
+  "name": "iofxmlresults-wordpress-tests",
+  "private": true,
+  "dependencies": {
+    "@wp-playground/cli": "3.1.68",
+    "playwright-core": "1.65.2"
+  },
+  "allowScripts": {
+    "fs-ext-extra-prebuilt@2.2.17": true
+  },
+  "overrides": {
+    "ws": "8.23.1",
+    "qs": "6.17.1"
+  }
+}

@@ -26,6 +26,9 @@ if ( ! function_exists( 'esc_html' ) ) {
 if ( ! function_exists( 'esc_attr' ) ) {
 	function esc_attr( $text ) { return htmlspecialchars( (string) $text, ENT_QUOTES, 'UTF-8' ); }
 }
+if ( ! function_exists( 'esc_attr_e' ) ) {
+	function esc_attr_e( $text, $domain = 'default' ) { echo esc_attr( $text ); }
+}
 if ( ! function_exists( 'wp_parse_args' ) ) {
 	function wp_parse_args( $args, $defaults = array() ) { return array_merge( $defaults, (array) $args ); }
 }
@@ -185,6 +188,32 @@ assert_same( 'iofxmlresults_invalid_xmlns', $wrong_ns->get_error_code(), 'Wrong 
 $wrong_root = IOFXMLResults_Parser::parse_xml_string( '<OtherRoot xmlns="http://www.orienteering.org/datastandard/3.0"></OtherRoot>' );
 assert_true( is_wp_error( $wrong_root ), 'Unsupported root returns WP_Error' );
 assert_same( 'iofxmlresults_unsupported_root', $wrong_root->get_error_code(), 'Unsupported root error code' );
+
+echo sprintf( "Original v1.1.0 assertions: %d passed, %d failed.\n", $passed, $failed );
+require_once __DIR__ . '/test-checkpoint-baseline.php';
+check_fixed_order_standings( $html );
+check_score_fixture();
+check_radio_fixture();
+echo sprintf( "Checkpoint 1 baseline: %d passed, %d failed.\n", $passed, $failed );
+
+require_once __DIR__ . '/test-parser-observations.php';
+check_parser_observations( $data );
+check_parser_scores();
+check_parser_cache( $data );
+
+require_once __DIR__ . '/test-leg-rankings.php';
+check_fixed_leg_rankings();
+check_score_leg_rankings();
+check_radio_leg_rankings();
+check_uncertain_leg_rankings();
+check_in_progress_finish();
+
+require_once __DIR__ . '/test-publication.php';
+check_radio_publication();
+require_once __DIR__ . '/test-course-diagrams.php';
+check_course_diagrams();
+require_once __DIR__ . '/test-radio-routes.php';
+check_radio_routes();
 
 $course_only_xml = '<CourseData xmlns="http://www.orienteering.org/datastandard/3.0"><RaceCourseData><Course><Name>TestCourse</Name><Length>1500</Length><CourseControl type="Control"><Control>31</Control></CourseControl><CourseControl type="Control"><Control>32</Control></CourseControl><CourseControl type="Finish"><Control>F</Control></CourseControl></Course></RaceCourseData></CourseData>';
 $course_only     = IOFXMLResults_Parser::parse_xml_strings( array( $course_only_xml ) );

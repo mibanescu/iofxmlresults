@@ -9,34 +9,22 @@ permissions:
   contents: write
 
 jobs:
+  regression:
+    uses: ./.github/workflows/regression.yml
+    permissions:
+      contents: read
+
   release:
+    needs: regression
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.4'
-          extensions: simplexml, libxml
-
-      - name: Run unit tests
-        run: php tests/test-iofxmlresults.php
-
       - name: Build WordPress plugin zip
         run: |
-          mkdir -p build/iofxmlresults
-          rsync -av --exclude='.git' \
-            --exclude='.github' \
-            --exclude='.gitattributes' \
-            --exclude='.gitignore' \
-            --exclude='tests' \
-            --exclude='build' \
-            --exclude='results-IOFv3.xml' \
-            --exclude='Raven Rock - November 2026 BOK-Only_coursedata.xml' \
-            ./ build/iofxmlresults/
-          (cd build && zip -r ../iofxmlresults.zip iofxmlresults)
+          mkdir -p build
+          git archive --format=zip --prefix=iofxmlresults/ -o build/iofxmlresults.zip HEAD
 
       - name: Upload iofxmlresults.zip to Release
         if: github.event_name == 'release'

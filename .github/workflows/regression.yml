@@ -1,0 +1,140 @@
+name: Results regression tests
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['7.4', '8.4']
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: dom, simplexml, libxml
+          coverage: none
+      - run: php tests/test-iofxmlresults.php
+
+  browser:
+    name: WordPress browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Install WordPress Playground and Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/iof-browser"
+          cp tests/browser/package.json "$RUNNER_TEMP/iof-browser/"
+          npm install --prefix "$RUNNER_TEMP/iof-browser"
+          "$RUNNER_TEMP/iof-browser/node_modules/.bin/playwright-core" install --with-deps chromium
+      - name: Exercise the block editor, shortcode and published results
+        run: |
+          NODE_PATH="$RUNNER_TEMP/iof-browser/node_modules" IOF_SCREENSHOTS="$RUNNER_TEMP/iof-screenshots" \
+            node --test tests/browser/results.test.cjs
+      - uses: actions/upload-artifact@v7
+        if: success()
+        with:
+          name: results-desktop-and-phone
+          path: ${{ runner.temp }}/iof-screenshots
+
+  staging:
+    name: Upgrade and rollback on WordPress ${{ matrix.wp }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        wp: ['5.8', '7.1.5']
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Prepare the two installable packages
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/v1.1.0.zip" \
+            https://github.com/mibanescu/iofxmlresults/releases/download/v1.1.0/iofxmlresults.zip
+          git archive --format=zip --prefix=iofxmlresults/ -o "$RUNNER_TEMP/candidate.zip" HEAD
+      - name: Fetch the exact WordPress minimum
+        if: matrix.wp == '5.8'
+        run: curl --fail --location --retry 3 --output "$RUNNER_TEMP/wordpress-5.8.zip" https://wordpress.org/wordpress-5.8.zip
+      - name: Install WordPress Playground and browser engines
+        run: |
+          mkdir -p "$RUNNER_TEMP/iof-browser"
+          cp tests/browser/package.json "$RUNNER_TEMP/iof-browser/"
+          npm install --prefix "$RUNNER_TEMP/iof-browser"
+          "$RUNNER_TEMP/iof-browser/node_modules/.bin/playwright-core" install --with-deps chromium firefox webkit
+      - name: Rehearse both ZIP replacements on the same site
+        env:
+          IOF_WP: ${{ matrix.wp }}
+          IOF_WP_ZIP: ${{ runner.temp }}/wordpress-5.8.zip
+          NODE_PATH: ${{ runner.temp }}/iof-browser/node_modules
+        run: |
+          node --experimental-wasm-jspi tests/staging/rehearse.cjs "$RUNNER_TEMP/v1.1.0.zip" \
+            "$RUNNER_TEMP/candidate.zip" "$RUNNER_TEMP/staging-evidence"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: staging-${{ matrix.wp }}
+          path: ${{ runner.temp }}/staging-evidence
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v7
+        if: success() && matrix.wp == '7.1.5'
+        with:
+          name: rehearsed-plugin-zip
+          path: ${{ runner.temp }}/candidate.zip
+
+  mysql:
+    name: ZIP replacement on MySQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+          MYSQL_DATABASE: staging
+          MYSQL_USER: staging
+          MYSQL_PASSWORD: local-test-only
+        ports:
+          - 3306/tcp
+        options: --health-cmd="mysqladmin ping" --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mysqli, simplexml, dom
+          tools: wp-cli
+          coverage: none
+      - name: Exercise the released, candidate and rolled-back cache on native WordPress
+        env:
+          MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
+        run: |
+          site="$RUNNER_TEMP/wordpress"
+          mkdir -p "$site"
+          wp core download --path="$site" --version=7.1.5
+          wp config create --path="$site" --dbname=staging --dbuser=staging --dbpass=local-test-only --dbhost="127.0.0.1:$MYSQL_PORT"
+          wp core install --path="$site" --url=http://localhost --title=Staging --admin_user=staging --admin_password="$(openssl rand -hex 24)" --admin_email=stage@example.invalid --skip-email
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/v1.1.0.zip" https://github.com/mibanescu/iofxmlresults/releases/download/v1.1.0/iofxmlresults.zip
+          echo "fccd6d820ece48d201afbd815df3cccbaf6f39de8e42180052df33e3c55c65dc  $RUNNER_TEMP/v1.1.0.zip" | sha256sum --check
+          git archive --format=zip --prefix=iofxmlresults/ -o "$RUNNER_TEMP/candidate.zip" HEAD
+          wp plugin install --path="$site" "$RUNNER_TEMP/v1.1.0.zip" --activate
+          wp eval-file --path="$site" tests/staging/mysql.php before
+          wp plugin install --path="$site" "$RUNNER_TEMP/candidate.zip" --force
+          wp eval-file --path="$site" tests/staging/mysql.php candidate
+          wp plugin install --path="$site" "$RUNNER_TEMP/v1.1.0.zip" --force
+          wp eval-file --path="$site" tests/staging/mysql.php rollback

@@ -11,19 +11,34 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class IOFXMLResults_Parser {
 
-	/**
-	 * Required IOF XML 3.0 namespace URI.
-	 */
+	// The cache includes calculated ranks as well as parsed source records.
+	const DATA_FORMAT = 9;
 	const IOF_XMLNS = 'http://www.orienteering.org/datastandard/3.0';
 
 	/**
-	 * Parse a single IOF XML 3.0 ResultList file from a local filesystem path.
+	 * Parse an IOF XML 3.0 ResultList file from a local filesystem path.
 	 *
 	 * @param string $file_path Absolute path to XML file.
+	 * @param array $course_orders Course order by zero-based ClassResult index. Use 'any' for competitor-selected order.
 	 * @return array|WP_Error Structured event/class/runner/split data or WP_Error.
 	 */
-	public static function parse_file( $file_path ) {
-		return self::parse_files( array( $file_path ) );
+	public static function parse_file( $file_path, array $course_orders = array() ) {
+		$xml_content = self::read_file( $file_path );
+		return is_wp_error( $xml_content ) ? $xml_content : self::parse_xml_string( $xml_content, $course_orders );
+	}
+
+	/** Use the same snapshot for the content hash and the parser after an upload is corrected. */
+	public static function read_file( $file_path ) {
+		if ( ! file_exists( $file_path ) || ! is_readable( $file_path ) ) {
+			return new WP_Error( 'iofxmlresults_file_not_found', __( 'XML file could not be read from disk.', 'iofxmlresults' ) );
+		}
+
+		$xml_content = file_get_contents( $file_path );
+		if ( false === $xml_content || '' === trim( $xml_content ) ) {
+			return new WP_Error( 'iofxmlresults_empty_file', __( 'XML file is empty.', 'iofxmlresults' ) );
+		}
+
+		return $xml_content;
 	}
 
 	/**
@@ -34,7 +49,7 @@ class IOFXMLResults_Parser {
 	 * @param array $file_paths List of local filesystem paths.
 	 * @return array|WP_Error Structured event/class/runner/split data or WP_Error.
 	 */
-	public static function parse_files( array $file_paths ) {
+	public static function parse_files( array $file_paths, array $course_orders = array() ) {
 		$xml_strings = array();
 
 		foreach ( $file_paths as $file_path ) {
@@ -42,17 +57,14 @@ class IOFXMLResults_Parser {
 			if ( '' === $file_path ) {
 				continue;
 			}
-			if ( ! file_exists( $file_path ) || ! is_readable( $file_path ) ) {
-				return new WP_Error( 'iofxmlresults_file_not_found', __( 'XML file could not be read from disk.', 'iofxmlresults' ) );
-			}
-			$content = file_get_contents( $file_path );
-			if ( false === $content || '' === trim( $content ) ) {
-				return new WP_Error( 'iofxmlresults_empty_file', __( 'XML file is empty.', 'iofxmlresults' ) );
+			$content = self::read_file( $file_path );
+			if ( is_wp_error( $content ) ) {
+				return $content;
 			}
 			$xml_strings[] = $content;
 		}
 
-		return self::parse_xml_strings( $xml_strings );
+		return self::parse_xml_strings( $xml_strings, $course_orders );
 	}
 
 	/**
@@ -61,8 +73,8 @@ class IOFXMLResults_Parser {
 	 * @param string $xml_content Raw XML string.
 	 * @return array|WP_Error
 	 */
-	public static function parse_xml_string( $xml_content ) {
-		return self::parse_xml_strings( array( $xml_content ) );
+	public static function parse_xml_string( $xml_content, array $course_orders = array() ) {
+		return self::parse_xml_strings( array( $xml_content ), $course_orders );
 	}
 
 	/**
@@ -71,9 +83,10 @@ class IOFXMLResults_Parser {
 	 * @param array $xml_strings List of raw XML strings.
 	 * @return array|WP_Error
 	 */
-	public static function parse_xml_strings( array $xml_strings ) {
+	public static function parse_xml_strings( array $xml_strings, array $course_orders = array() ) {
 		$result_list_xml = null;
 		$course_data_xml = null;
+		$result_hash = '';
 
 		foreach ( $xml_strings as $xml_content ) {
 			$xml = self::load_and_validate_xml( $xml_content );
@@ -82,10 +95,13 @@ class IOFXMLResults_Parser {
 			}
 
 			$root_name = $xml->getName();
-			if ( 'ResultList' === $root_name ) {
+			if ( 'ResultList' === $root_name && null === $result_list_xml ) {
 				$result_list_xml = $xml;
-			} elseif ( 'CourseData' === $root_name ) {
+				$result_hash = hash( 'sha256', $xml_content );
+			} elseif ( 'CourseData' === $root_name && null === $course_data_xml ) {
 				$course_data_xml = $xml;
+			} elseif ( 'ResultList' === $root_name || 'CourseData' === $root_name ) {
+				return new WP_Error( 'iofxmlresults_duplicate_source', __( 'Select one ResultList and, optionally, one CourseData XML file.', 'iofxmlresults' ) );
 			} else {
 				return new WP_Error(
 					'iofxmlresults_unsupported_root',
@@ -110,7 +126,7 @@ class IOFXMLResults_Parser {
 			$courses_by_name = self::parse_course_data_element( $course_data_xml );
 		}
 
-		return self::parse_result_list_element( $result_list_xml, $courses_by_name );
+		return self::parse_result_list_element( $result_list_xml, $courses_by_name, $course_orders ) + array( 'xml_hash' => $result_hash );
 	}
 
 	/**
@@ -121,7 +137,7 @@ class IOFXMLResults_Parser {
 	 */
 	private static function load_and_validate_xml( $xml_content ) {
 		$prev_use_errors = libxml_use_internal_errors( true );
-		$xml             = simplexml_load_string( $xml_content, 'SimpleXMLElement', LIBXML_NOCDATA );
+		$xml             = simplexml_load_string( $xml_content, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOCDATA );
 
 		if ( false === $xml ) {
 			$errors = libxml_get_errors();
@@ -131,10 +147,10 @@ class IOFXMLResults_Parser {
 			return new WP_Error( 'iofxmlresults_invalid_xml', $msg );
 		}
 
+		libxml_clear_errors();
 		libxml_use_internal_errors( $prev_use_errors );
 
-		$namespaces = $xml->getNamespaces( false );
-		if ( ! in_array( self::IOF_XMLNS, $namespaces, true ) ) {
+		if ( ! $xml->xpath( 'self::*[namespace-uri()="' . self::IOF_XMLNS . '"]' ) ) {
 			return new WP_Error(
 				'iofxmlresults_invalid_xmlns',
 				sprintf(
@@ -157,6 +173,7 @@ class IOFXMLResults_Parser {
 	private static function parse_course_data_element( SimpleXMLElement $xml ) {
 		$ns      = $xml->children( self::IOF_XMLNS );
 		$courses = array();
+		$seen    = array();
 
 		if ( ! isset( $ns->RaceCourseData ) ) {
 			return $courses;
@@ -164,14 +181,16 @@ class IOFXMLResults_Parser {
 
 		foreach ( $ns->RaceCourseData as $race_course_data ) {
 			$rcd_ns         = $race_course_data->children( self::IOF_XMLNS );
-			$control_coords = self::parse_race_control_coords( $rcd_ns );
+			$control_coords = self::parse_race_control_coords( $rcd_ns, $true_north );
 
 			foreach ( $rcd_ns->Course as $course ) {
 				$c_ns        = $course->children( self::IOF_XMLNS );
 				$course_name = isset( $c_ns->Name ) ? trim( (string) $c_ns->Name ) : '';
-				if ( '' === $course_name ) {
+				if ( '' === $course_name || isset( $seen[ $course_name ] ) ) {
+					unset( $courses[ $course_name ] );
 					continue;
 				}
+				$seen[ $course_name ] = true;
 
 				$length_meters = isset( $c_ns->Length ) ? (int) $c_ns->Length : 0;
 				$course_attrs  = $course->attributes();
@@ -218,7 +237,7 @@ class IOFXMLResults_Parser {
 					}
 				}
 
-				$course_map = self::build_course_map( $controls, $start_code, $finish_code, $control_coords );
+				$course_map = self::build_course_map( $controls, $start_code, $finish_code, $control_coords, $true_north );
 
 				$courses[ $course_name ] = array(
 					'name'               => $course_name,
@@ -238,12 +257,12 @@ class IOFXMLResults_Parser {
 	/**
 	 * Extract planar coordinates for all Control nodes in RaceCourseData.
 	 *
-	 * Prefers MapPosition (x, y); falls back to equirectangular projection of Position (lng, lat).
+	 * Uses geographic positions for a north-up projection, or map coordinates when GPS is unavailable.
 	 *
 	 * @param SimpleXMLElement $rcd_ns RaceCourseData children in IOF namespace.
 	 * @return array Map of control ID => [ 'x' => float, 'y' => float ].
 	 */
-	private static function parse_race_control_coords( SimpleXMLElement $rcd_ns ) {
+	private static function parse_race_control_coords( SimpleXMLElement $rcd_ns, &$true_north ) {
 		$map_coords = array();
 		$geo_coords = array();
 		$lat_sum    = 0.0;
@@ -267,7 +286,8 @@ class IOFXMLResults_Parser {
 
 			if ( isset( $ctrl_ns->Position ) ) {
 				$pos_attrs = $ctrl_ns->Position->attributes();
-				if ( isset( $pos_attrs['lng'], $pos_attrs['lat'] ) && is_numeric( (string) $pos_attrs['lng'] ) && is_numeric( (string) $pos_attrs['lat'] ) ) {
+				if ( isset( $pos_attrs['lng'], $pos_attrs['lat'] ) && is_numeric( (string) $pos_attrs['lng'] ) && is_numeric( (string) $pos_attrs['lat'] )
+					&& abs( (float) $pos_attrs['lat'] ) <= 90 && abs( (float) $pos_attrs['lng'] ) <= 180 ) {
 					$lat               = (float) $pos_attrs['lat'];
 					$lng               = (float) $pos_attrs['lng'];
 					$geo_coords[ $id ] = array(
@@ -279,7 +299,8 @@ class IOFXMLResults_Parser {
 			}
 		}
 
-		if ( ! empty( $geo_coords ) ) {
+		$true_north = ! empty( $geo_coords );
+		if ( $true_north ) {
 			$mean_lat = $lat_sum / count( $geo_coords );
 			$cos_lat  = cos( deg2rad( $mean_lat ) );
 			$out      = array();
@@ -304,7 +325,7 @@ class IOFXMLResults_Parser {
 	 * @param array       $control_coords Map of control ID => [ 'x' => float, 'y' => float ].
 	 * @return array|null Course map data, or null if no coordinates exist.
 	 */
-	private static function build_course_map( array $controls, $start_code, $finish_code, array $control_coords ) {
+	private static function build_course_map( array $controls, $start_code, $finish_code, array $control_coords, $true_north ) {
 		$ctrl_map = array();
 		$points   = array();
 
@@ -345,6 +366,7 @@ class IOFXMLResults_Parser {
 				'min_y' => min( $ys ),
 				'max_y' => max( $ys ),
 			),
+			'true_north' => $true_north,
 			'start'    => $start_pt,
 			'finish'   => $finish_pt,
 			'controls' => $ctrl_map,
@@ -366,163 +388,123 @@ class IOFXMLResults_Parser {
 		return (int) $value;
 	}
 
-	/**
-	 * Parse a ResultList root element using optional CourseData definitions.
-	 *
-	 * @param SimpleXMLElement $xml             ResultList XML element.
-	 * @param array            $courses_by_name Optional CourseData map keyed by course name.
-	 * @return array
-	 */
-	private static function parse_result_list_element( SimpleXMLElement $xml, array $courses_by_name = array() ) {
-		$ns         = $xml->children( self::IOF_XMLNS );
-		$event_ns   = isset( $ns->Event ) ? $ns->Event->children( self::IOF_XMLNS ) : null;
-		$event_name = ( $event_ns && isset( $event_ns->Name ) ) ? trim( (string) $event_ns->Name ) : __( 'Event', 'iofxmlresults' );
-		$event_date = '';
-		if ( $event_ns && isset( $event_ns->StartTime ) ) {
-			$st_ns      = $event_ns->StartTime->children( self::IOF_XMLNS );
-			$event_date = isset( $st_ns->Date ) ? trim( (string) $st_ns->Date ) : '';
-		}
+	private static function parse_result_list_element( SimpleXMLElement $root, array $courses_by_name, array $course_orders ) {
+		$xml = $root->children( self::IOF_XMLNS );
+		$event_name = isset( $xml->Event->Name ) ? trim( (string) $xml->Event->Name ) : __( 'Event', 'iofxmlresults' );
+		$event_date = isset( $xml->Event->StartTime->Date ) ? trim( (string) $xml->Event->StartTime->Date ) : '';
 
+		// Use the scheduled event start for pairing, independently of individual runner starts.
+		$event_time = trim( (string) ( $xml->Event->StartTime->Time ?? '' ) );
+		$event_start = isset( $xml->Event->Name ) && '' !== $event_name && '' !== $event_date && '' !== $event_time
+			? $event_date . 'T' . $event_time : '';
 		$classes = array();
-		foreach ( $ns->ClassResult as $class_result ) {
-			$classes[] = self::parse_class_result( $class_result, $courses_by_name );
+		$creator = trim( (string) $root['creator'] );
+		$is_radio = 0 === stripos( $creator, 'Radio-Oracle' );
+
+		foreach ( $xml->ClassResult as $class_result ) {
+			$order = $course_orders[ count( $classes ) ] ?? $course_orders['*'] ?? 'auto';
+			$classes[] = self::parse_class_result( $class_result, $order, $courses_by_name, $is_radio );
 		}
 
 		return array(
-			'event_name' => $event_name,
-			'event_date' => $event_date,
-			'classes'    => $classes,
+			'data_format' => self::DATA_FORMAT,
+			'creator'     => $creator,
+			'event_name'  => $event_name,
+			'event_id'    => trim( (string) $xml->Event->Id ),
+			'event_time'  => $event_time,
+			'event_date'  => $event_date,
+			'event_start' => $event_start,
+			'classes'     => $classes,
 		);
 	}
 
 	/**
 	 * Parse a single ClassResult node and compute split rankings & ideal times.
 	 *
-	 * @param SimpleXMLElement $class_result    ClassResult XML element.
-	 * @param array            $courses_by_name Optional CourseData map keyed by course name.
+	 * @param SimpleXMLElement $class_result ClassResult XML element.
+	 * @param string $order Explicit fixed or any order, or auto.
+	 * @param array $courses_by_name Optional CourseData definitions.
+	 * @param bool $is_radio Whether the results come from Radio-Oracle.
 	 * @return array
 	 */
-	private static function parse_class_result( SimpleXMLElement $class_result, array $courses_by_name = array() ) {
-		$cr_ns       = $class_result->children( self::IOF_XMLNS );
-		$class_name  = ( isset( $cr_ns->Class ) && isset( $cr_ns->Class->children( self::IOF_XMLNS )->Name ) )
-			? trim( (string) $cr_ns->Class->children( self::IOF_XMLNS )->Name )
-			: '';
-		$course_ns   = isset( $cr_ns->Course ) ? $cr_ns->Course->children( self::IOF_XMLNS ) : null;
-		$course_name = ( $course_ns && isset( $course_ns->Name ) ) ? trim( (string) $course_ns->Name ) : '';
-
-		if ( '' === $class_name ) {
-			$class_name = $course_name;
+	private static function parse_class_result( $class_result, $order, array $courses_by_name, $is_radio ) {
+		$class_name = isset( $class_result->Class->Name ) ? trim( (string) $class_result->Class->Name ) : '';
+		if ( '' === $class_name && isset( $class_result->Course->Name ) ) {
+			$class_name = trim( (string) $class_result->Course->Name );
 		}
 
-		$course_def = null;
-		if ( '' !== $course_name && isset( $courses_by_name[ $course_name ] ) ) {
-			$course_def = $courses_by_name[ $course_name ];
-		} elseif ( '' !== $class_name && isset( $courses_by_name[ $class_name ] ) ) {
-			$course_def = $courses_by_name[ $class_name ];
-		}
+		$length_meters       = isset( $class_result->Course->Length ) ? (int) $class_result->Course->Length : 0;
+		$number_of_controls  = isset( $class_result->Course->NumberOfControls ) ? (int) $class_result->Course->NumberOfControls : 0;
+		$runners             = array();
+		$course_reference    = self::diagram_course_reference( $class_result );
+		$course_name         = $course_reference['course_name'];
+		$course_def          = $courses_by_name[ $course_name ] ?? $courses_by_name[ $class_name ] ?? null;
+		$course_attributes   = isset( $class_result->Course ) ? $class_result->Course->attributes() : null;
+		$random_order        = in_array( strtolower( (string) ( $course_attributes->randomOrder ?? '' ) ), array( 'true', '1' ), true );
+		$is_score            = false;
 
-		$length_meters      = ( $course_ns && isset( $course_ns->Length ) ) ? (int) $course_ns->Length : 0;
-		$number_of_controls = ( $course_ns && isset( $course_ns->NumberOfControls ) ) ? (int) $course_ns->NumberOfControls : 0;
-		$controls           = array();
-		$is_score           = false;
+		foreach ( $class_result->PersonResult as $person_result ) {
+			$given  = isset( $person_result->Person->Name->Given ) ? trim( (string) $person_result->Person->Name->Given ) : '';
+			$family = isset( $person_result->Person->Name->Family ) ? trim( (string) $person_result->Person->Name->Family ) : '';
+			$name   = trim( $given . ' ' . $family );
 
-		if ( isset( $cr_ns->Course ) ) {
-			$cr_course_attrs = $cr_ns->Course->attributes();
-			if ( isset( $cr_course_attrs['randomOrder'] ) && in_array( strtolower( (string) $cr_course_attrs['randomOrder'] ), array( 'true', '1' ), true ) ) {
-				$is_score = true;
-			}
-		}
-
-		if ( null !== $course_def ) {
-			if ( 0 === $length_meters && $course_def['length_meters'] > 0 ) {
-				$length_meters = $course_def['length_meters'];
-			}
-			if ( $course_def['number_of_controls'] > 0 ) {
-				$number_of_controls = $course_def['number_of_controls'];
-			}
-			$controls = $course_def['controls'];
-			if ( ! empty( $course_def['random_order'] ) ) {
-				$is_score = true;
-			}
-		}
-
-		$raw_runners = array();
-
-		foreach ( $cr_ns->PersonResult as $person_result ) {
-			$pr_ns     = $person_result->children( self::IOF_XMLNS );
-			$person_ns = isset( $pr_ns->Person ) ? $pr_ns->Person->children( self::IOF_XMLNS ) : null;
-			$name_ns   = ( $person_ns && isset( $person_ns->Name ) ) ? $person_ns->Name->children( self::IOF_XMLNS ) : null;
-			$given     = ( $name_ns && isset( $name_ns->Given ) ) ? trim( (string) $name_ns->Given ) : '';
-			$family    = ( $name_ns && isset( $name_ns->Family ) ) ? trim( (string) $name_ns->Family ) : '';
-			$name      = trim( $given . ' ' . $family );
-
-			$club   = '';
-			$org_ns = isset( $pr_ns->Organisation ) ? $pr_ns->Organisation->children( self::IOF_XMLNS ) : null;
-			if ( $org_ns && isset( $org_ns->ShortName ) && '' !== trim( (string) $org_ns->ShortName ) ) {
-				$club = trim( (string) $org_ns->ShortName );
-			} elseif ( $org_ns && isset( $org_ns->Name ) ) {
-				$club = trim( (string) $org_ns->Name );
+			$club = '';
+			if ( isset( $person_result->Organisation->ShortName ) && '' !== trim( (string) $person_result->Organisation->ShortName ) ) {
+				$club = trim( (string) $person_result->Organisation->ShortName );
+			} elseif ( isset( $person_result->Organisation->Name ) ) {
+				$club = trim( (string) $person_result->Organisation->Name );
 			}
 
-			$res        = $pr_ns->Result->children( self::IOF_XMLNS );
+			$res        = $person_result->Result;
 			$status     = isset( $res->Status ) ? trim( (string) $res->Status ) : 'OK';
 			$position   = isset( $res->Position ) && '' !== trim( (string) $res->Position ) ? (int) $res->Position : null;
-			$time_sec   = isset( $res->Time ) && '' !== trim( (string) $res->Time ) ? (int) $res->Time : null;
-			$behind_sec = isset( $res->TimeBehind ) && '' !== trim( (string) $res->TimeBehind ) ? (int) $res->TimeBehind : null;
+			$time_sec   = self::read_seconds( $res->Time );
+			$behind_sec = self::read_seconds( $res->TimeBehind );
 			$card       = isset( $res->ControlCard ) ? trim( (string) $res->ControlCard ) : '';
-
-			$score_val   = null;
-			$penalty_val = null;
-			foreach ( $res->Score as $score_el ) {
-				$s_attrs = $score_el->attributes();
-				$s_type  = isset( $s_attrs['type'] ) ? strtolower( trim( (string) $s_attrs['type'] ) ) : '';
-				$s_raw   = trim( (string) $score_el );
-				if ( '' === $s_raw || ! is_numeric( $s_raw ) ) {
-					continue;
-				}
-				$s_num = self::parse_number( $s_raw );
-				if ( 'penalty' === $s_type ) {
-					$penalty_val = $s_num;
-					$is_score    = true;
-				} elseif ( 'rank' !== $s_type && 'ranking' !== $s_type ) {
-					$score_val = $s_num;
-					$is_score  = true;
-				}
-			}
 
 			$start_ts  = isset( $res->StartTime ) ? strtotime( (string) $res->StartTime ) : false;
 			$finish_ts = isset( $res->FinishTime ) ? strtotime( (string) $res->FinishTime ) : false;
 
-			$elapsed_sec = $time_sec;
+			$elapsed_sec = null === $time_sec ? null : (int) $time_sec;
 			if ( null === $elapsed_sec && false !== $start_ts && false !== $finish_ts && $finish_ts >= $start_ts ) {
 				$elapsed_sec = $finish_ts - $start_ts;
 			}
+			// Score types are exporter-defined and may repeat. Preserve their text
+			// so a published net score, including zero, survives a cache round trip.
+			$scores = array();
+			foreach ( $res->Score as $score ) {
+				$attributes = $score->attributes();
+				$scores[] = array(
+					'type'  => isset( $attributes->type ) ? (string) $attributes->type : null,
+					'value' => trim( (string) $score ),
+				);
+			}
 
-			$raw_splits        = array();
+			$score_values = self::score_values( $scores );
+			$is_score     = $is_score || null !== $score_values['score'] || null !== $score_values['penalty'] || null !== $score_values['points'];
+			$splits            = array();
+			$legs              = array();
 			$additional_splits = array();
 
 			foreach ( $res->SplitTime as $split ) {
-				$sp_attrs     = $split->attributes();
-				$split_status = isset( $sp_attrs['status'] ) ? (string) $sp_attrs['status'] : '';
-				$sp_ns        = $split->children( self::IOF_XMLNS );
-				$code         = isset( $sp_ns->ControlCode ) ? trim( (string) $sp_ns->ControlCode ) : '';
-				$split_time   = isset( $sp_ns->Time ) && '' !== trim( (string) $sp_ns->Time ) ? (int) $sp_ns->Time : null;
-
-				if ( 'Additional' === $split_status ) {
+				$split_index = count( $splits );
+				$record      = array(
+					'code'     => trim( (string) $split->ControlCode ),
+					'status'   => (string) ( $split->attributes()->status ?? 'OK' ),
+					'time_sec' => self::read_seconds( $split->Time ),
+				);
+				$splits[] = $record;
+				if ( 'Additional' === $record['status'] ) {
 					$additional_splits[] = array(
-						'code' => $code,
-						'time' => $split_time,
+						'code' => $record['code'],
+						'time' => null === $record['time_sec'] ? null : (int) $record['time_sec'],
 					);
 				} else {
-					$raw_splits[] = array(
-						'code'    => $code,
-						'time'    => ( 'Missing' === $split_status ) ? null : $split_time,
-						'missing' => ( 'Missing' === $split_status || null === $split_time ),
-					);
+					$legs[]          = array( 'split_index' => $split_index );
 				}
 			}
 
-			$raw_runners[] = array(
+			$runners[] = array(
 				'name'              => $name,
 				'club'              => $club,
 				'status'            => $status,
@@ -531,146 +513,84 @@ class IOFXMLResults_Parser {
 				'elapsed_sec'       => $elapsed_sec,
 				'behind_sec'        => $behind_sec,
 				'card'              => $card,
-				'score'             => $score_val,
-				'penalty'           => $penalty_val,
-				'raw_splits'        => $raw_splits,
-				'additional_splits' => $additional_splits,
-			);
-		}
-
-		if ( null === $course_def && ! empty( $courses_by_name ) ) {
-			$course_def = self::find_fallback_score_course( $course_name, $class_name, $is_score, $raw_runners, $courses_by_name );
-			if ( null !== $course_def ) {
-				if ( 0 === $length_meters && $course_def['length_meters'] > 0 ) {
-					$length_meters = $course_def['length_meters'];
-				}
-				if ( 0 === $number_of_controls && $course_def['number_of_controls'] > 0 ) {
-					$number_of_controls = $course_def['number_of_controls'];
-				}
-				$controls = $course_def['controls'];
-				if ( ! empty( $course_def['random_order'] ) ) {
-					$is_score = true;
-				}
-			}
-		}
-
-		$course_map = ( null !== $course_def && ! empty( $course_def['course_map'] ) ) ? $course_def['course_map'] : null;
-
-		if ( $is_score ) {
-			return self::build_score_class_result( $class_name, $length_meters, $number_of_controls, $controls, $raw_runners, $course_map );
-		}
-
-		$controls_discovered = ! empty( $controls );
-		$runners             = array();
-
-		foreach ( $raw_runners as $raw_runner ) {
-			$raw_splits        = $raw_runner['raw_splits'];
-			$additional_splits = $raw_runner['additional_splits'];
-			$elapsed_sec       = $raw_runner['elapsed_sec'];
-
-			if ( ! $controls_discovered && ! empty( $raw_splits ) ) {
-				foreach ( $raw_splits as $idx => $sp ) {
-					$controls[] = array(
-						'num'  => $idx + 1,
-						'code' => $sp['code'],
-					);
-				}
-				$controls_discovered = true;
-			}
-
-			if ( null !== $course_def && ! empty( $controls ) ) {
-				list( $regular_splits, $extra_from_course ) = self::align_splits_to_course( $raw_splits, $controls );
-				if ( ! empty( $extra_from_course ) ) {
-					$additional_splits = array_merge( $additional_splits, $extra_from_course );
-				}
-			} else {
-				$regular_splits = $raw_splits;
-			}
-
-			// Compute leg split times (delta from previous control).
-			$legs      = array();
-			$prev_time = 0;
-			$prev_ok   = true;
-
-			foreach ( $regular_splits as $idx => $sp ) {
-				$cum = $sp['time'];
-				if ( ! $sp['missing'] && null !== $cum ) {
-					$leg = ( $prev_ok && $cum >= $prev_time ) ? ( $cum - $prev_time ) : null;
-					$legs[ $idx ] = array(
-						'cum' => $cum,
-						'leg' => $leg,
-					);
-					$prev_time = $cum;
-					$prev_ok   = true;
-				} else {
-					$legs[ $idx ] = array(
-						'cum' => null,
-						'leg' => null,
-					);
-					$prev_ok      = false;
-				}
-			}
-
-			$finish_leg = null;
-			if ( null !== $elapsed_sec && $prev_ok && $elapsed_sec >= $prev_time ) {
-				$finish_leg = $elapsed_sec - $prev_time;
-			}
-
-			$runners[] = array(
-				'name'              => $raw_runner['name'],
-				'club'              => $raw_runner['club'],
-				'status'            => $raw_runner['status'],
-				'position'          => $raw_runner['position'],
-				'time_sec'          => $raw_runner['time_sec'],
-				'elapsed_sec'       => $elapsed_sec,
-				'behind_sec'        => $raw_runner['behind_sec'],
-				'card'              => $raw_runner['card'],
+				'bib'               => trim( (string) $res->BibNumber ),
+				'scores'            => $scores,
+				'splits'            => $splits,
+				'punch_order'       => self::punch_order( $splits ),
 				'legs'              => $legs,
-				'finish_cum'        => $elapsed_sec,
-				'finish_leg'        => $finish_leg,
+				'has_finish'        => false !== $finish_ts,
+				'finish_leg'        => null,
 				'additional_splits' => $additional_splits,
-			);
+			) + $score_values;
 		}
 
-		if ( 0 === $number_of_controls && ! empty( $controls ) ) {
-			$number_of_controls = count( $controls );
+		if ( null === $course_def && $courses_by_name && ! $is_radio ) {
+			$course_def = self::find_fallback_score_course( $course_name, $class_name, $is_score, $runners, $courses_by_name );
 		}
+		$random_order = $random_order || ! empty( $course_def['random_order'] );
+		// Radio-Oracle free-order sections keep the radio split and additional-punch handling.
+		$is_score  = ! $is_radio && ( $is_score || $random_order );
+		$any_order = 'any' === $order || ( 'auto' === $order && ( $is_score || ( $is_radio && $random_order ) ) );
+		$course_map = $is_score && $any_order ? ( $course_def['course_map'] ?? null ) : null;
+		$controls = $course_def['controls'] ?? array();
+		if ( $course_def ) {
+			$length_meters = $length_meters ?: $course_def['length_meters'];
+			$number_of_controls = count( $controls ) ?: $number_of_controls;
+		}
+		if ( ! $any_order && ! $controls ) {
+			$controls = self::discover_controls( $runners, $number_of_controls );
+		}
+		$number_of_controls = $number_of_controls ?: count( $controls );
+		foreach ( $runners as &$runner ) {
+			$status = $runner['status'];
+			$time_sec = $runner['time_sec'];
+			$elapsed_sec = $runner['elapsed_sec'];
+			// Live and retired runners can have a published elapsed time without finishing.
+			// Fixed-order tables also show classified runtimes for MP, DSQ and unofficial
+			// runners. Their finish leg still requires the final prescribed visit.
+			$finished = $runner['has_finish'] || in_array( $status, array( 'OK', 'Finished', 'OverTime' ), true );
+			$fixed_result_time = ! $any_order && in_array( $status, array( 'MissingPunch', 'Disqualified', 'NotCompeting' ), true );
+			$finish_cum = null;
+			if ( $finished || $fixed_result_time ) {
+				$finish_cum = $any_order ? ( $time_sec ?? $elapsed_sec ) : $elapsed_sec;
+			}
 
-		$num_ctrl       = count( $controls );
-		$ideal_legs     = array();
-		$ideal_total    = 0;
-		$ideal_complete = true;
-
-		for ( $c = 0; $c < $num_ctrl; $c++ ) {
-			self::rank_split_column( $runners, $c, 'cum' );
-			$best_leg         = self::rank_split_column( $runners, $c, 'leg' );
-			$ideal_legs[ $c ] = $best_leg;
-			if ( null !== $best_leg ) {
-				$ideal_total += $best_leg;
-			} else {
-				$ideal_complete = false;
+			$runner['finish_cum'] = $finish_cum;
+			unset( $runner['has_finish'] );
+			if ( ! $any_order && $course_def && $controls ) {
+				self::align_splits_to_course( $runner, $controls );
 			}
 		}
+		unset( $runner );
 
-		self::rank_finish_column( $runners, 'finish_cum', true );
-		$best_finish_leg = self::rank_finish_column( $runners, 'finish_leg', false );
-		if ( null !== $best_finish_leg ) {
-			$ideal_total += $best_finish_leg;
-		} else {
-			$ideal_complete = false;
-		}
-
-		return array(
+		$class = array(
 			'name'               => $class_name,
-			'is_score'           => false,
+			'class_id'           => trim( (string) $class_result->Class->Id ),
+			'course_order'       => $any_order ? 'any' : 'fixed',
+			'is_score'           => $is_score && $any_order,
+			'course_map'         => $course_map,
+			'finish_leg_length'  => $course_def['finish_leg_length'] ?? null,
 			'length_meters'      => $length_meters,
 			'number_of_controls' => $number_of_controls,
 			'controls'           => $controls,
 			'runners'            => $runners,
-			'ideal_legs'         => $ideal_legs,
-			'ideal_finish_leg'   => $best_finish_leg,
-			'ideal_total'        => $ideal_complete ? $ideal_total : null,
+			'ideal_legs'         => array(),
+			'ideal_finish_leg'   => null,
+			'ideal_total'        => null,
 		);
+		$class += $course_reference;
+		if ( $any_order ) {
+			self::rank_directed_legs( $class['runners'], $is_score );
+			if ( $is_score ) {
+				foreach ( $class['runners'] as &$runner ) {
+					self::score_details( $runner, $course_map );
+				}
+				unset( $runner );
+			}
+		} else {
+			self::rank_fixed_course( $class );
+		}
+		return $class;
 	}
 
 	/**
@@ -687,8 +607,8 @@ class IOFXMLResults_Parser {
 	private static function find_fallback_score_course( $course_name, $class_name, $is_score, array $raw_runners, array $courses_by_name ) {
 		$punched_codes = array();
 		foreach ( $raw_runners as $runner ) {
-			foreach ( $runner['raw_splits'] as $sp ) {
-				if ( '' !== $sp['code'] ) {
+			foreach ( $runner['splits'] as $sp ) {
+				if ( '' !== $sp['code'] && 'Additional' !== $sp['status'] ) {
 					$punched_codes[ $sp['code'] ] = true;
 				}
 			}
@@ -741,258 +661,347 @@ class IOFXMLResults_Parser {
 		return $best_course;
 	}
 
-	/**
-	 * Build a Score-O ClassResult with punched control order and per-leg rankings.
-	 *
-	 * @param string $class_name         Class name.
-	 * @param int    $length_meters      Course length in meters.
-	 * @param int    $number_of_controls Number of controls.
-	 * @param array  $controls           Course controls from CourseData (if available).
-	 * @param array  $raw_runners        Raw parsed runners.
-	 * @return array
-	 */
-	private static function build_score_class_result( $class_name, $length_meters, $number_of_controls, array $controls, array $raw_runners, $course_map = null ) {
-		$runners     = array();
-		$leg_buckets = array();
-
-		foreach ( $raw_runners as $r_idx => $raw_runner ) {
-			$punches     = array();
-			$score_legs  = array();
-			$prev_code   = 'Start';
-			$prev_time   = 0;
-			$prev_ok     = true;
-			$elapsed_sec = $raw_runner['elapsed_sec'];
-
-			foreach ( $raw_runner['raw_splits'] as $sp ) {
-				$code = $sp['code'];
-				if ( '' === $code ) {
-					continue;
-				}
-				$punches[] = $code;
-				$cum       = $sp['time'];
-				$leg       = ( ! $sp['missing'] && null !== $cum && $prev_ok && $cum >= $prev_time ) ? ( $cum - $prev_time ) : null;
-
-				$l_idx        = count( $score_legs );
-				$score_legs[] = array(
-					'from'      => $prev_code,
-					'to'        => $code,
-					'cum'       => $cum,
-					'leg'       => $leg,
-					'leg_rank'  => null,
-					'leg_count' => 0,
-				);
-
-				if ( null !== $leg ) {
-					$leg_key                   = $prev_code . '->' . $code;
-					$leg_buckets[ $leg_key ][] = array(
-						'r_idx' => $r_idx,
-						'l_idx' => $l_idx,
-						'leg'   => $leg,
-					);
-				}
-
-				if ( ! $sp['missing'] && null !== $cum ) {
-					$prev_time = $cum;
-					$prev_ok   = true;
-				} else {
-					$prev_ok = false;
-				}
-				$prev_code = $code;
-			}
-
-			if ( null !== $elapsed_sec && ! empty( $score_legs ) ) {
-				$finish_leg   = ( $prev_ok && $elapsed_sec >= $prev_time ) ? ( $elapsed_sec - $prev_time ) : null;
-				$l_idx        = count( $score_legs );
-				$score_legs[] = array(
-					'from'      => $prev_code,
-					'to'        => 'Finish',
-					'cum'       => $elapsed_sec,
-					'leg'       => $finish_leg,
-					'leg_rank'  => null,
-					'leg_count' => 0,
-				);
-
-				if ( null !== $finish_leg ) {
-					$leg_key                   = $prev_code . '->Finish';
-					$leg_buckets[ $leg_key ][] = array(
-						'r_idx' => $r_idx,
-						'l_idx' => $l_idx,
-						'leg'   => $finish_leg,
-					);
-				}
-			}
-
-			$route_points = array();
-			if ( null !== $course_map && ! empty( $punches ) ) {
-				if ( ! empty( $course_map['start'] ) ) {
-					$route_points[] = array(
-						'type' => 'start',
-						'code' => 'Start',
-						'x'    => $course_map['start']['x'],
-						'y'    => $course_map['start']['y'],
-					);
-				}
-				foreach ( $punches as $p_code ) {
-					if ( isset( $course_map['controls'][ $p_code ] ) ) {
-						$route_points[] = array(
-							'type' => 'control',
-							'code' => $p_code,
-							'x'    => $course_map['controls'][ $p_code ]['x'],
-							'y'    => $course_map['controls'][ $p_code ]['y'],
-						);
-					}
-				}
-				if ( ! empty( $course_map['finish'] ) && null !== $elapsed_sec && 'DidNotStart' !== $raw_runner['status'] && 'DidNotFinish' !== $raw_runner['status'] ) {
-					$route_points[] = array(
-						'type' => 'finish',
-						'code' => 'Finish',
-						'x'    => $course_map['finish']['x'],
-						'y'    => $course_map['finish']['y'],
-					);
-				}
-				if ( count( $route_points ) < 2 ) {
-					$route_points = array();
-				}
-			}
-
-			$score_val   = $raw_runner['score'];
-			$penalty_val = $raw_runner['penalty'];
-			$points_val  = ( null !== $score_val ) ? ( $score_val - ( null !== $penalty_val ? $penalty_val : 0 ) ) : null;
-
-			$runners[] = array(
-				'name'              => $raw_runner['name'],
-				'club'              => $raw_runner['club'],
-				'status'            => $raw_runner['status'],
-				'position'          => $raw_runner['position'],
-				'time_sec'          => $raw_runner['time_sec'],
-				'elapsed_sec'       => $elapsed_sec,
-				'behind_sec'        => $raw_runner['behind_sec'],
-				'card'              => $raw_runner['card'],
-				'score'             => $score_val,
-				'penalty'           => $penalty_val,
-				'points'            => $points_val,
-				'punches'           => $punches,
-				'score_legs'        => $score_legs,
-				'route_points'      => $route_points,
-				'additional_splits' => $raw_runner['additional_splits'],
-			);
-		}
-
-		// Rank each exact (from -> to) leg across all participants who ran that same leg.
-		foreach ( $leg_buckets as $entries ) {
-			$count = count( $entries );
-			if ( $count < 2 ) {
-				$only = $entries[0];
-				$runners[ $only['r_idx'] ]['score_legs'][ $only['l_idx'] ]['leg_count'] = 1;
-				continue;
-			}
-
-			usort(
-				$entries,
-				function ( $a, $b ) {
-					return $a['leg'] <=> $b['leg'];
-				}
-			);
-
-			$pos      = 0;
-			$rank     = 0;
-			$prev_val = null;
-
-			foreach ( $entries as $entry ) {
-				++$pos;
-				if ( $entry['leg'] !== $prev_val ) {
-					$rank     = $pos;
-					$prev_val = $entry['leg'];
-				}
-				$runners[ $entry['r_idx'] ]['score_legs'][ $entry['l_idx'] ]['leg_rank']  = $rank;
-				$runners[ $entry['r_idx'] ]['score_legs'][ $entry['l_idx'] ]['leg_count'] = $count;
+	/** Recognize scoring without interpreting rank and arbitrary exporter fields as points. */
+	private static function score_values( array $scores ) {
+		$values = array( 'score' => null, 'penalty' => null, 'points' => null );
+		$score_types = array( 'score' => 'score', 'gross' => 'score', 'penalty' => 'penalty', 'net' => 'points', 'points' => 'points' );
+		foreach ( $scores as $entry ) {
+			$type = strtolower( trim( (string) $entry['type'] ) );
+			$key  = $score_types[ $type ] ?? ( '' === $type && 1 === count( $scores ) ? 'score' : null );
+			if ( null !== $key && is_numeric( $entry['value'] ) && is_finite( (float) $entry['value'] ) ) {
+				$values[ $key ] = self::parse_number( $entry['value'] );
 			}
 		}
-
-		if ( 0 === $number_of_controls && ! empty( $controls ) ) {
-			$number_of_controls = count( $controls );
+		if ( null === $values['points'] && null !== $values['score'] ) {
+			$values['points'] = $values['score'] - ( $values['penalty'] ?? 0 );
 		}
-
-		return array(
-			'name'               => $class_name,
-			'is_score'           => true,
-			'length_meters'      => $length_meters,
-			'number_of_controls' => $number_of_controls,
-			'controls'           => $controls,
-			'course_map'         => $course_map,
-			'runners'            => $runners,
-			'ideal_legs'         => array(),
-			'ideal_finish_leg'   => null,
-			'ideal_total'        => null,
-		);
+		return $values;
 	}
 
-	/**
-	 * Align a runner's raw SplitTime list to the authoritative CourseData control sequence.
-	 *
-	 * Splits that do not match the ordered course controls are returned as additional splits.
-	 *
-	 * @param array $raw_splits Raw splits from ResultList.
-	 * @param array $controls   Ordered course controls from CourseData.
-	 * @return array Tuple of [ aligned_regular_splits, extra_additional_splits ].
-	 */
-	private static function align_splits_to_course( array $raw_splits, array $controls ) {
-		$aligned    = array();
-		$additional = array();
-		$raw_count  = count( $raw_splits );
-		$raw_idx    = 0;
-
-		foreach ( $controls as $ctrl ) {
-			$target_code = $ctrl['code'];
-			$matched_idx = null;
-
-			for ( $i = $raw_idx; $i < $raw_count; $i++ ) {
-				if ( $raw_splits[ $i ]['code'] === $target_code ) {
-					$matched_idx = $i;
-					break;
+	/** Infer fixed-order controls only when no definition was supplied. */
+	private static function discover_controls( array $runners, $number_of_controls ) {
+		$control_codes = array();
+		foreach ( $runners as $runner ) {
+			$codes = array_map( static function ( $leg ) use ( $runner ) {
+				return $runner['splits'][ $leg['split_index'] ]['code'];
+			}, $runner['legs'] );
+			// A DNF can supply only the beginning of the course. Append headings
+			// when a longer sequence confirms every existing column. If the export
+			// declares a control count, wait for a sequence of exactly that length.
+			$visit_count = count( $codes );
+			if ( $visit_count > count( $control_codes ) ) {
+				$usable_length = empty( $control_codes ) || 0 === $number_of_controls || $visit_count === $number_of_controls;
+				if ( $usable_length && array_slice( $codes, 0, count( $control_codes ) ) === $control_codes ) {
+					$control_codes = $codes;
 				}
 			}
+		}
+		$controls = array();
+		foreach ( $control_codes as $index => $code ) {
+			$controls[] = array( 'num' => $index + 1, 'code' => $code );
+		}
+		return $controls;
+	}
 
-			if ( null !== $matched_idx ) {
-				// Any punches between $raw_idx and $matched_idx that weren't in the course sequence are extra punches.
-				for ( $j = $raw_idx; $j < $matched_idx; $j++ ) {
-					if ( ! $raw_splits[ $j ]['missing'] ) {
-						$additional[] = array(
-							'code' => $raw_splits[ $j ]['code'],
-							'time' => $raw_splits[ $j ]['time'],
-						);
+	/** Align result observations to successive prescribed slots, including repeated codes. */
+	private static function align_splits_to_course( array &$runner, array $controls ) {
+		$course_codes = array_column( $controls, 'code' );
+		$aligned = array_fill( 0, count( $controls ), array( 'split_index' => null ) );
+		$next = 0;
+		foreach ( $runner['legs'] as $leg ) {
+			$split = $runner['splits'][ $leg['split_index'] ];
+			$slot = array_search( $split['code'], array_slice( $course_codes, $next, null, true ), true );
+			if ( false !== $slot ) {
+				$aligned[ $slot ] = $leg;
+				$next = $slot + 1;
+			} elseif ( 'Missing' !== $split['status'] ) {
+				$runner['additional_splits'][] = array( 'code' => $split['code'], 'time' => $split['time_sec'] );
+			}
+		}
+		$runner['legs'] = $aligned;
+	}
+
+	/** Derive the Score-O details from the same directed legs used by searchable results. */
+	private static function score_details( array &$runner, $map ) {
+		$runner['punches'] = array();
+		$runner['score_legs'] = array();
+		$runner['route_points'] = array();
+		foreach ( $runner['directed_legs'] as $leg ) {
+			$from = null === $leg['from_split'] ? 'Start' : $runner['splits'][ $leg['from_split'] ]['code'];
+			$to   = null === $leg['to_split'] ? null : $runner['splits'][ $leg['to_split'] ];
+			$runner['score_legs'][] = array(
+				'from' => $from, 'to' => $to['code'] ?? 'Finish',
+				'cum' => null === $to ? $runner['finish_cum'] : $to['time_sec'],
+				'leg' => $leg['seconds'], 'leg_rank' => ( $leg['count'] ?? 0 ) > 1 ? $leg['rank'] : null,
+				'leg_count' => $leg['count'] ?? 0,
+			);
+			if ( null !== $to ) {
+				$runner['punches'][] = $to['code'];
+			}
+		}
+		if ( ! $map || ! $runner['punches'] ) {
+			return;
+		}
+		$points = array();
+		if ( $map['start'] ) {
+			$points[] = array( 'type' => 'start', 'code' => 'Start' ) + $map['start'];
+		}
+		foreach ( $runner['punches'] as $code ) {
+			if ( isset( $map['controls'][ $code ] ) ) {
+				$points[] = array( 'type' => 'control', 'code' => $code ) + $map['controls'][ $code ];
+			}
+		}
+		if ( $map['finish'] && null !== $runner['finish_cum'] && 'DidNotStart' !== $runner['status'] ) {
+			$points[] = array( 'type' => 'finish', 'code' => 'Finish' ) + $map['finish'];
+		}
+		$runner['route_points'] = count( $points ) >= 2 ? $points : array();
+	}
+
+	/** Results can override the class course per runner or race. Only one consistent reference can identify a class diagram. */
+	private static function diagram_course_reference( $class_result ) {
+		$course = isset( $class_result->Course ) ? $class_result->Course : null;
+		$course_attributes = $course ? $course->attributes() : null;
+		$reference = array(
+			'course_id' => trim( (string) ( $course->Id ?? '' ) ), 'course_name' => trim( (string) ( $course->Name ?? '' ) ),
+			'course_family' => trim( (string) ( $course->CourseFamily ?? '' ) ), 'race_number' => (string) ( $course_attributes->raceNumber ?? '' ),
+		);
+		$count = $course ? count( $course ) : 0;
+		foreach ( $class_result->PersonResult as $person ) {
+			foreach ( $person->Result as $result ) {
+				$individual = $result->Course;
+				$fields = array( 'course_id' => (string) $individual->Id, 'course_name' => (string) $individual->Name,
+					'course_family' => (string) $individual->CourseFamily, 'race_number' => (string) ( $result->attributes()->raceNumber ?? '' ) );
+				foreach ( $fields as $key => $value ) {
+					$value = trim( $value );
+					if ( '' !== $value ) {
+						if ( '' !== $reference[ $key ] && $reference[ $key ] !== $value ) {
+							$count = 2;
+							break 3;
+						}
+						$reference[ $key ] = $value;
 					}
 				}
-				$aligned[] = $raw_splits[ $matched_idx ];
-				$raw_idx   = $matched_idx + 1;
+			}
+		}
+		$reference['course_count'] = $count;
+		return $reference;
+	}
+
+	/** Compare prescribed visit slots, including separate appearances of the same code. */
+	private static function rank_fixed_course( array &$class ) {
+		$runners  = &$class['runners'];
+		$controls = $class['controls'];
+		$num_ctrl = count( $controls );
+		if ( 0 === $num_ctrl ) {
+			// A standings-only export supplies no last control for a finish-leg comparison.
+			return;
+		}
+		// After an omitted or conflicting visit the remaining columns cannot be
+		// aligned safely, especially on loops. An explicit Missing still owns its slot.
+		foreach ( $runners as &$runner ) {
+			$matches   = true;
+			$prev_time = 0;
+			foreach ( $runner['legs'] as $i => &$leg ) {
+				if ( null === $leg['split_index'] ) {
+					$leg['cum'] = null;
+					$leg['leg'] = null;
+					$prev_time  = null;
+					continue;
+				}
+				$split   = $runner['splits'][ $leg['split_index'] ];
+				$matches = $matches && '' !== $split['code'] && $split['code'] === ( $controls[ $i ]['code'] ?? null );
+				$time    = $split['time_sec'];
+				// Preserve the precision of the legacy table. Missing and untimed
+				// visits break the leg on either side, but keep their column.
+				$cum = $matches && 'OK' === $split['status'] && null !== $time && $time >= 0 ? (int) $time : null;
+				$leg['cum'] = $cum;
+				$leg['leg'] = null !== $cum && null !== $prev_time && $cum >= $prev_time ? $cum - $prev_time : null;
+				$prev_time  = $cum;
+			}
+			unset( $leg );
+			$finish = $runner['finish_cum'];
+			if ( $matches && count( $runner['legs'] ) === $class['number_of_controls']
+				&& null !== $prev_time && null !== $finish && $finish >= $prev_time ) {
+				$runner['finish_leg'] = $finish - $prev_time;
+			}
+		}
+		unset( $runner );
+
+		$ideal_legs     = array();
+		$ideal_total    = 0;
+		$ideal_complete = $num_ctrl === $class['number_of_controls'];
+
+		for ( $c = 0; $c < $num_ctrl; $c++ ) {
+			self::rank_split_column( $runners, $c, 'cum' );
+			$best_leg = self::rank_split_column( $runners, $c, 'leg' );
+			$ideal_legs[ $c ] = $best_leg;
+			if ( null !== $best_leg ) {
+				$ideal_total += $best_leg;
 			} else {
-				$aligned[] = array(
-					'code'    => $target_code,
-					'time'    => null,
-					'missing' => true,
-				);
+				$ideal_complete = false;
 			}
 		}
 
-		// Any trailing punches after the last course control are also additional punches.
-		for ( $k = $raw_idx; $k < $raw_count; $k++ ) {
-			if ( ! $raw_splits[ $k ]['missing'] ) {
-				$additional[] = array(
-					'code' => $raw_splits[ $k ]['code'],
-					'time' => $raw_splits[ $k ]['time'],
-				);
-			}
+		// Rank Finish cumulative (only OK runners get Finish cum rank & behind) and Finish leg.
+		self::rank_finish_column( $runners, 'finish_cum', true );
+		$best_finish_leg = self::rank_finish_column( $runners, 'finish_leg', false );
+		if ( null !== $best_finish_leg ) {
+			$ideal_total += $best_finish_leg;
+		} else {
+			$ideal_complete = false;
 		}
 
-		return array( $aligned, $additional );
+		$class['ideal_legs']       = $ideal_legs;
+		$class['ideal_finish_leg'] = $best_finish_leg;
+		$class['ideal_total']      = $ideal_complete ? $ideal_total : null;
+	}
+
+	/** Rank observed legs within this class, independently of each runner's visit numbers. */
+	private static function rank_directed_legs( array &$runners, $score_course ) {
+		$groups = array();
+		foreach ( $runners as $runner_index => &$runner ) {
+			$runner['directed_legs'] = array();
+			$order  = $runner['punch_order'];
+			if ( $score_course ) {
+				$order = array_values( array_filter( $order, static function ( $index ) use ( $runner ) {
+					$split = $runner['splits'][ $index ];
+					return '' !== $split['code'] && 'Additional' !== $split['status'];
+				} ) );
+			}
+			$finish = $runner['finish_cum'];
+			if ( null !== $finish && 'DidNotStart' !== $runner['status'] && ( ! $score_course || $order ) ) {
+				$order[] = null;
+			}
+
+			// Null is a synthetic start on the left and finish on the right.
+			// A literal control named "Start" or "Finish" remains a distinct endpoint.
+			$from           = null;
+			$from_code      = null;
+			$from_time      = 0;
+			$from_confirmed = true;
+			foreach ( $order as $leg_index => $to ) {
+				$split   = null === $to ? null : $runner['splits'][ $to ];
+				$to_code = $split['code'] ?? null;
+				$to_time = null === $to ? $finish : $split['time_sec'];
+				$seconds = self::leg_seconds( $from_time, $to_time );
+				$runner['directed_legs'][] = array(
+					'from_split' => $from,
+					'to_split'   => $to,
+					'seconds'    => $seconds,
+					'rank'       => null,
+				);
+				// XML sequence breaks timestamp ties for display. Either tied control
+				// could actually be first, so neither identifies a comparable endpoint.
+				$next       = $order[ $leg_index + 1 ] ?? null;
+				$tied       = null !== $to && null !== $to_time && (
+					( null !== $from && $from_time === $to_time ) ||
+					( null !== $next && $runner['splits'][ $next ]['time_sec'] === $to_time )
+				);
+				// An Additional may be rankable, duplicate, or invalid in the radio
+				// export. Its known location can still start the next valid leg.
+				$known      = '' !== $to_code && ! $tied;
+				$rankable   = null === $to || 'OK' === $split['status'];
+				// A bare result time, or two visits to one code, does not identify a course leg.
+				if ( $seconds > 0 && $from_confirmed && $known && $rankable && $from_code !== $to_code ) {
+					$key = serialize( array( $from_code, $to_code ) );
+					$groups[ $key ][] = array( $runner_index, $leg_index, $seconds );
+				}
+				$from           = $to;
+				$from_code      = $to_code;
+				$from_time      = $to_time;
+				$from_confirmed = $known && ( $rankable || 'Additional' === $split['status'] );
+			}
+		}
+		unset( $runner );
+
+		foreach ( $groups as $entries ) {
+			foreach ( self::places( array_column( $entries, 2 ) ) as $index => $rank ) {
+				list( $runner_index, $leg_index ) = $entries[ $index ];
+				$runners[ $runner_index ]['directed_legs'][ $leg_index ]['rank'] = $rank;
+				if ( $score_course ) {
+					$runners[ $runner_index ]['directed_legs'][ $leg_index ]['count'] = count( $entries );
+				}
+			}
+		}
+	}
+
+	/** Preserve decimal ties to nanosecond precision across different start times. */
+	private static function leg_seconds( $from, $to ) {
+		if ( null === $from || null === $to || $from < 0 || $to < $from ) {
+			return null;
+		}
+		$seconds = $to - $from;
+		return is_float( $seconds ) ? self::normalize_seconds( round( $seconds, 9 ) ) : $seconds;
+	}
+
+	/** Competition ranking keeps equal times together and skips occupied places (1, 1, 3). */
+	private static function places( array $times ) {
+		asort( $times, SORT_NUMERIC );
+		$previous = null;
+		$position = 0;
+		$place    = 0;
+		foreach ( $times as $index => $time ) {
+			++$position;
+			// Integral and fractional XML representations of the same duration tie.
+			if ( null === $previous || $previous != $time ) {
+				$place    = $position;
+				$previous = $time;
+			}
+			yield $index => $place;
+		}
+	}
+
+	/** IOF elapsed times can contain fractional seconds. An absent time is distinct from zero. */
+	private static function read_seconds( $element ) {
+		$text = trim( (string) $element );
+		if ( ! is_numeric( $text ) || ! is_finite( (float) $text ) ) {
+			return null;
+		}
+		return self::normalize_seconds( $text + 0 );
+	}
+
+	/** The JSON cache encodes integral floats as integers. Match it on fresh reads. */
+	private static function normalize_seconds( $seconds ) {
+		if ( is_float( $seconds ) && (float) (int) $seconds === $seconds ) {
+			return (int) $seconds;
+		}
+		return $seconds;
+	}
+
+	/** Return indexes into the source records, keeping repeated visits distinct. */
+	private static function punch_order( array $splits ) {
+		$order = array();
+		$timed = array();
+		foreach ( $splits as $index => $split ) {
+			if ( 'Missing' === $split['status'] ) {
+				continue;
+			}
+			if ( null !== $split['time_sec'] ) {
+				$timed[ count( $order ) ] = $index;
+			}
+			$order[] = $index;
+		}
+
+		// Some exporters append additional punches after the course visits. Only
+		// timed observations can be placed chronologically. Leave untimed punches
+		// in their source-relative slots and resolve equal times by XML position.
+		$slots = array_keys( $timed );
+		usort( $timed, static function ( $a, $b ) use ( $splits ) {
+			$comparison = $splits[ $a ]['time_sec'] <=> $splits[ $b ]['time_sec'];
+			return 0 !== $comparison ? $comparison : $a <=> $b;
+		} );
+		foreach ( $slots as $i => $slot ) {
+			$order[ $slot ] = $timed[ $i ];
+		}
+		return $order;
 	}
 
 	/**
 	 * Rank a control column (cumulative or leg) across runners.
 	 *
-	 * @param array  $runners  Runners array passed by reference.
+	 * @param array  $runners Runners array passed by reference.
 	 * @param int    $ctrl_idx Control index.
-	 * @param string $type     'cum' or 'leg'.
+	 * @param string $type 'cum' or 'leg'.
 	 * @return int|null Best time in seconds, or null if none.
 	 */
 	private static function rank_split_column( array &$runners, $ctrl_idx, $type ) {
@@ -1007,18 +1016,9 @@ class IOFXMLResults_Parser {
 			return null;
 		}
 
-		asort( $values, SORT_NUMERIC );
-		$best_time = reset( $values );
-		$rank      = 0;
-		$pos       = 0;
-		$prev_val  = null;
-
-		foreach ( $values as $r_idx => $val ) {
-			++$pos;
-			if ( $val !== $prev_val ) {
-				$rank     = $pos;
-				$prev_val = $val;
-			}
+		$best_time = min( $values );
+		foreach ( self::places( $values ) as $r_idx => $rank ) {
+			$val = $values[ $r_idx ];
 			$runners[ $r_idx ]['legs'][ $ctrl_idx ][ $type . '_rank' ]   = $rank;
 			$runners[ $r_idx ]['legs'][ $ctrl_idx ][ $type . '_behind' ] = $val - $best_time;
 		}
@@ -1030,7 +1030,7 @@ class IOFXMLResults_Parser {
 	 * Rank the Finish column (cumulative or leg) across runners.
 	 *
 	 * @param array  $runners Runners array passed by reference.
-	 * @param string $field   'finish_cum' or 'finish_leg'.
+	 * @param string $field 'finish_cum' or 'finish_leg'.
 	 * @param bool   $ok_only Whether only OK runners should be ranked.
 	 * @return int|null Best time in seconds, or null if none.
 	 */
@@ -1049,18 +1049,9 @@ class IOFXMLResults_Parser {
 			return null;
 		}
 
-		asort( $values, SORT_NUMERIC );
-		$best_time = reset( $values );
-		$rank      = 0;
-		$pos       = 0;
-		$prev_val  = null;
-
-		foreach ( $values as $r_idx => $val ) {
-			++$pos;
-			if ( $val !== $prev_val ) {
-				$rank     = $pos;
-				$prev_val = $val;
-			}
+		$best_time = min( $values );
+		foreach ( self::places( $values ) as $r_idx => $rank ) {
+			$val = $values[ $r_idx ];
 			$runners[ $r_idx ][ $field . '_rank' ]   = $rank;
 			$runners[ $r_idx ][ $field . '_behind' ] = $val - $best_time;
 		}

@@ -27,7 +27,7 @@ class IOFXMLResults_DB {
 	}
 
 	/**
-	 * Create or update the custom database table.
+	 * Create the cache table if absent. The columns and index match v1.1.0.
 	 */
 	public static function create_table() {
 		global $wpdb;
@@ -35,9 +35,9 @@ class IOFXMLResults_DB {
 		$table_name      = self::get_table_name();
 		$charset_collate = $wpdb->get_charset_collate();
 
-		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-
-		$sql = "CREATE TABLE `{$table_name}` (
+		// dbDelta describes this historical hyphenated name without quoting it.
+		// Keep the original table and index in place. Future schema changes need an explicit migration.
+		$sql = "CREATE TABLE IF NOT EXISTS `{$table_name}` (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
 			plugin_version varchar(32) NOT NULL,
 			file_key char(64) NOT NULL,
@@ -48,7 +48,7 @@ class IOFXMLResults_DB {
 			UNIQUE KEY version_file_key (plugin_version, file_key)
 		) {$charset_collate};";
 
-		dbDelta( $sql );
+		return false !== $wpdb->query( $sql );
 	}
 
 	/**
@@ -80,7 +80,9 @@ class IOFXMLResults_DB {
 		$stored_version = get_option( self::OPTION_VERSION, '' );
 
 		if ( IOFXMLRESULTS_VERSION !== $stored_version ) {
-			self::create_table();
+			if ( ! self::create_table() ) {
+				return;
+			}
 			self::clear_all_data();
 			update_option( self::OPTION_VERSION, IOFXMLRESULTS_VERSION );
 		}
@@ -106,10 +108,28 @@ class IOFXMLResults_DB {
 			$updated_plugins = array( $hook_extra['plugin'] );
 		}
 
-		if ( in_array( $plugin_basename, $updated_plugins, true ) ) {
-			self::clear_all_data();
+		// Dashboard ZIP replacements report an install, without a plugin name in hook_extra.
+		if ( 'install' === ( $hook_extra['action'] ?? '' ) && $upgrader instanceof Plugin_Upgrader &&
+			! empty( $upgrader->result ) && ! is_wp_error( $upgrader->result ) ) {
+			$updated_plugins[] = $upgrader->plugin_info();
+		}
+		if ( ! in_array( $plugin_basename, $updated_plugins, true ) ) {
+			return;
+		}
+		self::clear_all_data();
+		// This hook runs in the outgoing code. These upstream versions use this option
+		// to decide whether to rebuild the same table, so leave it ready for rollback.
+		$incoming = get_file_data( IOFXMLRESULTS_PLUGIN_FILE, array( 'version' => 'Version' ) );
+		if ( in_array( $incoming['version'], array( '1.1.0', '1.2.4' ), true ) ) {
+			update_option( self::OPTION_VERSION, $incoming['version'] );
+		} else {
 			delete_option( self::OPTION_VERSION );
 		}
+	}
+
+	/** Classic embeds retain their original key. A new order changes the calculated ranks. */
+	private static function file_key( $location, array $orders ) {
+		return hash( 'sha256', empty( $orders ) ? $location : $location . "\0" . wp_json_encode( $orders ) );
 	}
 
 	/**
@@ -118,11 +138,11 @@ class IOFXMLResults_DB {
 	 * @param string $file_location Normalized file path or URL.
 	 * @return array|null Decoded parsed data array, or null if not cached.
 	 */
-	public static function get_cached_data( $file_location ) {
+	public static function get_cached_data( $file_location, array $orders = array() ) {
 		global $wpdb;
 
 		$table_name = self::get_table_name();
-		$file_key   = hash( 'sha256', (string) $file_location );
+		$file_key   = self::file_key( $file_location, $orders );
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$row = $wpdb->get_row(
@@ -138,7 +158,10 @@ class IOFXMLResults_DB {
 		}
 
 		$decoded = json_decode( $row->parsed_data, true );
-		return is_array( $decoded ) ? $decoded : null;
+		if ( ( $decoded['data_format'] ?? null ) !== IOFXMLResults_Parser::DATA_FORMAT ) {
+			return null;
+		}
+		return $decoded;
 	}
 
 	/**
@@ -148,11 +171,11 @@ class IOFXMLResults_DB {
 	 * @param array  $parsed_data   Structured parsed results data.
 	 * @return bool
 	 */
-	public static function save_cached_data( $file_location, array $parsed_data ) {
+	public static function save_cached_data( $file_location, array $parsed_data, array $orders = array() ) {
 		global $wpdb;
 
 		$table_name = self::get_table_name();
-		$file_key   = hash( 'sha256', (string) $file_location );
+		$file_key   = self::file_key( $file_location, $orders );
 		$json       = wp_json_encode( $parsed_data );
 
 		if ( false === $json ) {

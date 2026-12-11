@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<CourseData xmlns="http://www.orienteering.org/datastandard/3.0" iofVersion="3.0">
+  <Event><Name>Eno 2m practice (review fixture)</Name><StartTime><Date>2026-12-05</Date><Time>10:00:00</Time></StartTime></Event>
+  <RaceCourseData>
+    <Control type="Start"><Id>S</Id><Position lat="0" lng="0"/></Control>
+    <Control><Id>41</Id><Name>Fox A</Name><Position lat="0" lng=".002" alt="20"/></Control>
+    <Control><Id>42</Id><Name>Fox B</Name><Position lat="0" lng=".001" alt="10"/></Control>
+    <Control><Id>B</Id><Name>Finish Beacon</Name><Position lat="0" lng=".003"/></Control>
+    <Control type="Finish"><Id>F</Id><Position lat="0" lng=".004"/></Control>
+    <Course><Name>East</Name><Length>500</Length><Climb>12</Climb>
+      <CourseControl type="Start"><Control>S</Control></CourseControl>
+      <CourseControl randomOrder="true"><Control>41</Control></CourseControl>
+      <CourseControl randomOrder="true"><Control>42</Control></CourseControl>
+      <CourseControl><Control>B</Control></CourseControl>
+      <CourseControl type="Finish"><Control>F</Control></CourseControl>
+    </Course>
+    <ClassCourseAssignment><ClassName>Long</ClassName><CourseName>East</CourseName></ClassCourseAssignment>
+  </RaceCourseData>
+</CourseData>

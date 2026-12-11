@@ -1,0 +1,8 @@
+{
+  "preferredVersions": { "php": "8.4", "wp": "7.1.5" },
+  "steps": [
+    { "step": "activatePlugin", "pluginPath": "iofxmlresults/iofxmlresults.php" },
+    { "step": "setSiteOptions", "options": { "blogname": "Orienteering Results", "blogdescription": "" } },
+    { "step": "runPHP", "code": "<?php require '/wordpress/wp-load.php'; require '/checkpoint/seed-wordpress.php';" }
+  ]
+}

@@ -1,0 +1,499 @@
+{
+  "event": {
+    "name": "Eno 2m practice (review fixture)",
+    "start": "2026-12-05T10:00",
+    "format": "CLASSIC",
+    "level": "PRACTICE"
+  },
+  "generatedAt": "2026-12-07T00:36:21.561154Z",
+  "resultCount": 8,
+  "publicationNotice": "Preliminary Results - Pending Organizer Review",
+  "awards": {
+    "usaAwards": [],
+    "region2Awards": []
+  },
+  "categories": [
+    {
+      "id": "long",
+      "name": "Long",
+      "results": [
+        {
+          "place": "1",
+          "bib": "",
+          "competitor": "Long Runner 1",
+          "status": "OK",
+          "points": "5",
+          "runtime": "01:31:00",
+          "punches": "Fox-1, Fox-2, 67, Fox-4, Fox-5, 76, Fox-3, Beacon",
+          "splits": [
+            {
+              "from": "Start",
+              "control": "Fox-1",
+              "status": "OK",
+              "legTime": "00:11:44",
+              "cumulativeTime": "00:11:44",
+              "legPlace": "1"
+            },
+            {
+              "from": "Fox-1",
+              "control": "Fox-2",
+              "status": "OK",
+              "legTime": "00:07:51",
+              "cumulativeTime": "00:19:35",
+              "legPlace": "1"
+            },
+            {
+              "from": "Fox-2",
+              "control": "67",
+              "status": "AP",
+              "legTime": "00:17:19",
+              "cumulativeTime": "00:36:54",
+              "legPlace": "1"
+            },
+            {
+              "from": "67",
+              "control": "Fox-4",
+              "status": "OK",
+              "legTime": "00:02:01",
+              "cumulativeTime": "00:38:55",
+              "legPlace": "1"
+            },
+            {
+              "from": "Fox-4",
+              "control": "Fox-5",
+              "status": "OK",
+              "legTime": "00:23:13",
+              "cumulativeTime": "01:02:08",
+              "legPlace": "1"
+            },
+            {
+              "from": "Fox-5",
+              "control": "76",
+              "status": "AP",
+              "legTime": "00:06:19",
+              "cumulativeTime": "01:08:27",
+              "legPlace": "1"
+            },
+            {
+              "from": "76",
+              "control": "Fox-3",
+              "status": "OK",
+              "legTime": "00:14:45",
+              "cumulativeTime": "01:23:12",
+              "legPlace": "1"
+            },
+            {
+              "from": "Fox-3",
+              "control": "Beacon",
+              "status": "OK",
+              "legTime": "00:07:39",
+              "cumulativeTime": "01:30:51",
+              "legPlace": "1"
+            },
+            {
+              "from": "Beacon",
+              "control": "Finish",
+              "status": "OK",
+              "legTime": "00:00:09",
+              "cumulativeTime": "01:31:00",
+              "legPlace": "1"
+            }
+          ]
+        },
+        {
+          "place": "2",
+          "bib": "",
+          "competitor": "Long Runner 2",
+          "status": "OK",
+          "points": "5",
+          "runtime": "04:03:00",
+          "punches": "Fox-1, Fox-2, 67, Fox-4, Fox-5, Fox-3, Beacon",
+          "splits": [
+            {
+              "from": "Start",
+              "control": "Fox-1",
+              "status": "OK",
+              "legTime": "00:36:44",
+              "cumulativeTime": "00:36:44",
+              "legPlace": "2"
+            },
+            {
+              "from": "Fox-1",
+              "control": "Fox-2",
+              "status": "OK",
+              "legTime": "01:00:11",
+              "cumulativeTime": "01:36:55",
+              "legPlace": "2"
+            },
+            {
+              "from": "Fox-2",
+              "control": "67",
+              "status": "AP",
+              "legTime": "01:07:44",
+              "cumulativeTime": "02:44:39",
+              "legPlace": "2"
+            },
+            {
+              "from": "67",
+              "control": "Fox-4",
+              "status": "OK",
+              "legTime": "00:08:13",
+              "cumulativeTime": "02:52:52",
+              "legPlace": "2"
+            },
+            {
+              "from": "Fox-4",
+              "control": "Fox-5",
+              "status": "OK",
+              "legTime": "00:36:06",
+              "cumulativeTime": "03:28:58",
+              "legPlace": "2"
+            },
+            {
+              "from": "Fox-5",
+              "control": "Fox-3",
+              "status": "OK",
+              "legTime": "00:22:18",
+              "cumulativeTime": "03:51:16",
+              "legPlace": "1"
+            },
+            {
+              "from": "Fox-3",
+              "control": "Beacon",
+              "status": "OK",
+              "legTime": "00:11:29",
+              "cumulativeTime": "04:02:45",
+              "legPlace": "2"
+            },
+            {
+              "from": "Beacon",
+              "control": "Finish",
+              "status": "OK",
+              "legTime": "00:00:15",
+              "cumulativeTime": "04:03:00",
+              "legPlace": "2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "medium",
+      "name": "Medium",
+      "results": [
+        {
+          "place": "1",
+          "bib": "",
+          "competitor": "Medium Runner 1",
+          "status": "OK",
+          "points": "4",
+          "runtime": "00:55:13",
+          "punches": "Fox-1, Fox-2, Fox-5, Fox-3, Beacon",
+          "splits": [
+            {
+              "from": "Start",
+              "control": "Fox-1",
+              "status": "OK",
+              "legTime": "00:11:15",
+              "cumulativeTime": "00:11:15",
+              "legPlace": "1"
+            },
+            {
+              "from": "Fox-1",
+              "control": "Fox-2",
+              "status": "OK",
+              "legTime": "00:10:39",
+              "cumulativeTime": "00:21:54",
+              "legPlace": "1"
+            },
+            {
+              "from": "Fox-2",
+              "control": "Fox-5",
+              "status": "OK",
+              "legTime": "00:09:49",
+              "cumulativeTime": "00:31:43",
+              "legPlace": "1"
+            },
+            {
+              "from": "Fox-5",
+              "control": "Fox-3",
+              "status": "OK",
+              "legTime": "00:11:44",
+              "cumulativeTime": "00:43:27",
+              "legPlace": "1"
+            },
+            {
+              "from": "Fox-3",
+              "control": "Beacon",
+              "status": "OK",
+              "legTime": "00:11:30",
+              "cumulativeTime": "00:54:57",
+              "legPlace": "1"
+            },
+            {
+              "from": "Beacon",
+              "control": "Finish",
+              "status": "OK",
+              "legTime": "00:00:16",
+              "cumulativeTime": "00:55:13",
+              "legPlace": "2"
+            }
+          ]
+        },
+        {
+          "place": "2",
+          "bib": "",
+          "competitor": "Medium Runner 2",
+          "status": "OK",
+          "points": "4",
+          "runtime": "01:46:47",
+          "punches": "Fox-1, Fox-2, Fox-3, Fox-5, Beacon",
+          "splits": [
+            {
+              "from": "Start",
+              "control": "Fox-1",
+              "status": "OK",
+              "legTime": "00:17:22",
+              "cumulativeTime": "00:17:22",
+              "legPlace": "3"
+            },
+            {
+              "from": "Fox-1",
+              "control": "Fox-2",
+              "status": "OK",
+              "legTime": "00:22:30",
+              "cumulativeTime": "00:39:52",
+              "legPlace": "4"
+            },
+            {
+              "from": "Fox-2",
+              "control": "Fox-3",
+              "status": "OK",
+              "legTime": "00:37:24",
+              "cumulativeTime": "01:17:16",
+              "legPlace": "1"
+            },
+            {
+              "from": "Fox-3",
+              "control": "Fox-5",
+              "status": "OK",
+              "legTime": "00:16:40",
+              "cumulativeTime": "01:33:56",
+              "legPlace": "1"
+            },
+            {
+              "from": "Fox-5",
+              "control": "Beacon",
+              "status": "OK",
+              "legTime": "00:12:29",
+              "cumulativeTime": "01:46:25",
+              "legPlace": "2"
+            },
+            {
+              "from": "Beacon",
+              "control": "Finish",
+              "status": "OK",
+              "legTime": "00:00:22",
+              "cumulativeTime": "01:46:47",
+              "legPlace": "3"
+            }
+          ]
+        },
+        {
+          "place": "3",
+          "bib": "",
+          "competitor": "Medium Runner 3",
+          "status": "OK",
+          "points": "4",
+          "runtime": "03:00:42",
+          "punches": "Fox-1, Fox-2, Fox-3, Fox-5, Beacon",
+          "splits": [
+            {
+              "from": "Start",
+              "control": "Fox-1",
+              "status": "OK",
+              "legTime": "00:35:55",
+              "cumulativeTime": "00:35:55",
+              "legPlace": "4"
+            },
+            {
+              "from": "Fox-1",
+              "control": "Fox-2",
+              "status": "OK",
+              "legTime": "00:16:38",
+              "cumulativeTime": "00:52:33",
+              "legPlace": "2"
+            },
+            {
+              "from": "Fox-2",
+              "control": "Fox-3",
+              "status": "OK",
+              "legTime": "00:54:51",
+              "cumulativeTime": "01:47:24",
+              "legPlace": "2"
+            },
+            {
+              "from": "Fox-3",
+              "control": "Fox-5",
+              "status": "OK",
+              "legTime": "01:00:54",
+              "cumulativeTime": "02:48:18",
+              "legPlace": "2"
+            },
+            {
+              "from": "Fox-5",
+              "control": "Beacon",
+              "status": "OK",
+              "legTime": "00:12:18",
+              "cumulativeTime": "03:00:36",
+              "legPlace": "1"
+            },
+            {
+              "from": "Beacon",
+              "control": "Finish",
+              "status": "OK",
+              "legTime": "00:00:06",
+              "cumulativeTime": "03:00:42",
+              "legPlace": "1"
+            }
+          ]
+        },
+        {
+          "place": "4",
+          "bib": "",
+          "competitor": "Medium Runner 4",
+          "status": "OK",
+          "points": "3",
+          "runtime": "01:27:42",
+          "punches": "Fox-1, Fox-2, Fox-5, Beacon",
+          "splits": [
+            {
+              "from": "Start",
+              "control": "Fox-1",
+              "status": "OK",
+              "legTime": "00:13:18",
+              "cumulativeTime": "00:13:18",
+              "legPlace": "2"
+            },
+            {
+              "from": "Fox-1",
+              "control": "Fox-2",
+              "status": "OK",
+              "legTime": "00:18:31",
+              "cumulativeTime": "00:31:49",
+              "legPlace": "3"
+            },
+            {
+              "from": "Fox-2",
+              "control": "Fox-5",
+              "status": "OK",
+              "legTime": "00:13:08",
+              "cumulativeTime": "00:44:57",
+              "legPlace": "2"
+            },
+            {
+              "from": "Fox-5",
+              "control": "Beacon",
+              "status": "OK",
+              "legTime": "00:42:21",
+              "cumulativeTime": "01:27:18",
+              "legPlace": "3"
+            },
+            {
+              "from": "Beacon",
+              "control": "Finish",
+              "status": "OK",
+              "legTime": "00:00:24",
+              "cumulativeTime": "01:27:42",
+              "legPlace": "4"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "short",
+      "name": "Short",
+      "results": [
+        {
+          "place": "1",
+          "bib": "",
+          "competitor": "Short Runner 1",
+          "status": "OK",
+          "points": "2",
+          "runtime": "01:32:45",
+          "punches": "Fox-5, Fox-3, Beacon",
+          "splits": [
+            {
+              "from": "Start",
+              "control": "Fox-5",
+              "status": "OK",
+              "legTime": "00:34:00",
+              "cumulativeTime": "00:34:00",
+              "legPlace": "1"
+            },
+            {
+              "from": "Fox-5",
+              "control": "Fox-3",
+              "status": "OK",
+              "legTime": "00:32:46",
+              "cumulativeTime": "01:06:46",
+              "legPlace": "1"
+            },
+            {
+              "from": "Fox-3",
+              "control": "Beacon",
+              "status": "OK",
+              "legTime": "00:25:38",
+              "cumulativeTime": "01:32:24",
+              "legPlace": "1"
+            },
+            {
+              "from": "Beacon",
+              "control": "Finish",
+              "status": "OK",
+              "legTime": "00:00:21",
+              "cumulativeTime": "01:32:45",
+              "legPlace": "1"
+            }
+          ]
+        },
+        {
+          "place": "2",
+          "bib": "",
+          "competitor": "Short Runner 2",
+          "status": "OK",
+          "points": "1",
+          "runtime": "01:59:14",
+          "punches": "Fox-5, Beacon",
+          "splits": [
+            {
+              "from": "Start",
+              "control": "Fox-5",
+              "status": "OK",
+              "legTime": "01:11:30",
+              "cumulativeTime": "01:11:30",
+              "legPlace": "2"
+            },
+            {
+              "from": "Fox-5",
+              "control": "Beacon",
+              "status": "OK",
+              "legTime": "00:47:17",
+              "cumulativeTime": "01:58:47",
+              "legPlace": "1"
+            },
+            {
+              "from": "Beacon",
+              "control": "Finish",
+              "status": "OK",
+              "legTime": "00:00:27",
+              "cumulativeTime": "01:59:14",
+              "legPlace": "2"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
